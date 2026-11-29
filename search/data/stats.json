@@ -1,6 +1,6 @@
 {
-  "total": 2743065,
-  "with_smiles": 2743065,
+  "total": 2743643,
+  "with_smiles": 2743643,
   "without_smiles": 0,
   "smiles_invalid_dropped": 0,
   "coverage_pct": 100.0,
@@ -292,7 +292,8 @@
     "地平水解-胺取代新型地平（二苯甲酰甲烷）",
     "地平水解-胺取代新型地平（六氟乙酰丙酮）",
     "地平水解-胺取代新型地平（苯甲酰丙酮）",
-    "地平水解-胺取代新型地平（苯甲酰乙酸乙酯）"
+    "地平水解-胺取代新型地平（苯甲酰乙酸乙酯）",
+    "4-氨基-1,2,4-三唑"
   ],
   "by_category": {
     "席夫碱": 75047,
@@ -583,7 +584,8 @@
     "地平水解-胺取代新型地平（二苯甲酰甲烷）": 62,
     "地平水解-胺取代新型地平（六氟乙酰丙酮）": 62,
     "地平水解-胺取代新型地平（苯甲酰丙酮）": 62,
-    "地平水解-胺取代新型地平（苯甲酰乙酸乙酯）": 5133
+    "地平水解-胺取代新型地平（苯甲酰乙酸乙酯）": 5133,
+    "4-氨基-1,2,4-三唑": 578
   },
   "by_library": {
     "席夫碱产物库_胺醛对应产物表_2026-10-29.csv": 75047,
@@ -717,8 +719,9 @@
     "mixed_terpyridine_MP4_products_cleaned.csv": 15678,
     "dhp_oxidized_pyridine_products_cleaned.csv": 32548,
     "hydrolyzed_acids_products_cleaned.csv": 9622,
-    "dhp_hydrolyzed_acids_products_cleaned.csv": 252298
+    "dhp_hydrolyzed_acids_products_cleaned.csv": 252298,
+    "aminotriazole_products_cleaned.csv": 578
   },
-  "n_product": 289,
+  "n_product": 290,
   "n_reagent": 4
 }
