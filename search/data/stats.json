@@ -1,6 +1,6 @@
 {
-  "total": 2401569,
-  "with_smiles": 2401569,
+  "total": 2448597,
+  "with_smiles": 2448597,
   "without_smiles": 0,
   "smiles_invalid_dropped": 0,
   "coverage_pct": 100.0,
@@ -162,7 +162,10 @@
     "BZT-2-氨基苯并噻唑嘧啶并苯并噻唑",
     "TP2-2-乙酰基吡啶-2,2':6',2''-三联吡啶",
     "TP3-3-乙酰基吡啶-2,6-二(吡啶-3-基)吡啶",
-    "TP4-4-乙酰基吡啶-2,6-二(吡啶-4-基)吡啶"
+    "TP4-4-乙酰基吡啶-2,6-二(吡啶-4-基)吡啶",
+    "MP2-2-乙酰基吡啶-2-(2-吡啶基)-4,6-二芳基吡啶",
+    "MP3-3-乙酰基吡啶-2-(3-吡啶基)-4,6-二芳基吡啶",
+    "MP4-4-乙酰基吡啶-2-(4-吡啶基)-4,6-二芳基吡啶"
   ],
   "by_category": {
     "席夫碱": 75047,
@@ -323,7 +326,10 @@
     "BZT-2-氨基苯并噻唑嘧啶并苯并噻唑": 30132,
     "TP2-2-乙酰基吡啶-2,2':6',2''-三联吡啶": 545,
     "TP3-3-乙酰基吡啶-2,6-二(吡啶-3-基)吡啶": 601,
-    "TP4-4-乙酰基吡啶-2,6-二(吡啶-4-基)吡啶": 583
+    "TP4-4-乙酰基吡啶-2,6-二(吡啶-4-基)吡啶": 583,
+    "MP2-2-乙酰基吡啶-2-(2-吡啶基)-4,6-二芳基吡啶": 15672,
+    "MP3-3-乙酰基吡啶-2-(3-吡啶基)-4,6-二芳基吡啶": 15678,
+    "MP4-4-乙酰基吡啶-2-(4-吡啶基)-4,6-二芳基吡啶": 15678
   },
   "by_library": {
     "席夫碱产物库_胺醛对应产物表_2026-10-29.csv": 75047,
@@ -451,8 +457,11 @@
     "pyrimidobenzothiazole_products_cleaned.csv": 30132,
     "terpyridine_TP2_products_cleaned.csv": 545,
     "terpyridine_TP3_products_cleaned.csv": 601,
-    "terpyridine_TP4_products_cleaned.csv": 583
+    "terpyridine_TP4_products_cleaned.csv": 583,
+    "mixed_terpyridine_MP2_products_cleaned.csv": 15672,
+    "mixed_terpyridine_MP3_products_cleaned.csv": 15678,
+    "mixed_terpyridine_MP4_products_cleaned.csv": 15678
   },
-  "n_product": 159,
+  "n_product": 162,
   "n_reagent": 4
 }

@@ -1,5 +1,5 @@
 {
-  "count": 2401569,
+  "count": 2448597,
   "shards": [
     "products.0.json",
     "products.1.json",
@@ -85,7 +85,9 @@
     "products.81.json",
     "products.82.json",
     "products.83.json",
-    "products.84.json"
+    "products.84.json",
+    "products.85.json",
+    "products.86.json"
   ],
   "bytes": [
     35258892,
@@ -172,7 +174,9 @@
     15650855,
     15724570,
     12866219,
-    854417
+    854417,
+    14429039,
+    12736757
   ],
   "has_code": true,
   "code_field": "code"
