@@ -52,6 +52,7 @@
       </select>
     </span>
     <span class="meta" id="meta">—</span>
+    <a class="qlink" href="../quote.html" title="查看询价清单">询价清单 <span class="qbadge" data-quote-count style="display:none">0</span></a>
   </div>
 </header>
 
@@ -102,8 +103,9 @@
 </div>
 
 <script src="lib/rdkit/RDKit_minimal.js"></script>
-<!-- 版本号强制破缓存: app.js 走 HTTP max-age=600, 不带版本号时改了重试逻辑用户仍拿旧版 -->
-<script src="app.js?v=20261128d"></script>
+<!-- 版本号强制破缓存: 改了 JS 必须升 v 号, 否则用户仍拿浏览器缓存旧版 -->
+<script src="../quote-store.js?v=1"></script>
+<script src="app.js?v=20261130a"></script>
 <script src="structsearch.js?v=20261128a"></script>
 <script>
 // 产物库统计：运行时读取 data/stats.json + data/products.manifest.json，改库后自动更新

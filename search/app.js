@@ -2147,7 +2147,8 @@ function onSortChange(){
 }
 
 /* ---------- 渲染 ---------- */
-function cardHTML(r){
+function cardHTML(r, idx){
+  const qi = (idx != null) ? idx : -1;
   const f = r.f || '';
   const realName = (r.n && r.n.trim() && r.n.trim() !== f.trim()) ? r.n.trim() : '';
   const cnameHTML = realName ? escapeHTML(realName) : (f ? fmtFormula(f) : '未命名产物');
@@ -2180,6 +2181,10 @@ function cardHTML(r){
     }
   }
   const src = `<div class="kv"><span class="k">来源</span><span>${escapeHTML(r.r)}</span></div>`;
+  const quoted = (globalThis.QuoteStore && r.code && QuoteStore.has(r.code));
+  const qbtn = r.code
+    ? `<button class="qadd${quoted ? ' added' : ''}" data-qidx="${qi}" type="button"${quoted ? ' disabled' : ''}>${quoted ? '✓ 已在清单' : '＋ 加入询价清单'}</button>`
+    : '';
   return `<div class="card">
     <div class="struct"></div>
     <div class="cname">${cnameHTML}</div>
@@ -2192,6 +2197,7 @@ function cardHTML(r){
     ${ccdc}
     ${extra}
     ${src}
+    ${qbtn}
   </div>`;
 }
 
@@ -2229,7 +2235,7 @@ function render(){
   const start = page * PER_PAGE;
   const end = Math.min(start + PER_PAGE, total);
   const slice = FILTERED.slice(start, end);
-  grid.innerHTML = slice.map(idx => cardHTML(DATA[idx])).join('');
+  grid.innerHTML = slice.map((idx, k) => cardHTML(DATA[idx], start + k)).join('');
   drawStructures(slice);
   renderPager(pages, start, end, total);
 }
@@ -2270,6 +2276,16 @@ window.addEventListener('DOMContentLoaded', async () => {
   // 产品代码: 点击卡片上的代码徽标即复制到剪贴板
   const grid = document.getElementById('grid');
   grid.addEventListener('click', (e) => {
+    // 加入询价清单（纯前端 localStorage, 不涉及价格）
+    const qb = e.target.closest('.qadd');
+    if (qb){
+      const qi = parseInt(qb.getAttribute('data-qidx'), 10);
+      const r = DATA[FILTERED[qi]];
+      if (r && globalThis.QuoteStore && QuoteStore.add(r)){
+        qb.textContent = '✓ 已在清单'; qb.classList.add('added'); qb.disabled = true;
+      }
+      return;
+    }
     const pc = e.target.closest('.pcode');
     if (!pc) return;
     const code = pc.getAttribute('data-code') || '';

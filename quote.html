@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>询价清单 · 长沙共晶科技有限公司</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
+<link rel="stylesheet" href="quote.css?v=1">
+<meta name="robots" content="noindex">
+<script defer src="../quote-store.js?v=1"></script>
+<script defer src="quote.js?v=1"></script>
+</head>
+<body>
+<header class="topbar">
+  <nav class="nav">
+    <a class="brand" href="./"><img src="logo-nav.svg?v=2" alt="长沙共晶科技有限公司" width="512" height="120"></a>
+    <button class="hamburger" id="hburger" aria-label="菜单">☰</button>
+    <div class="menu" id="menu">
+      <a href="./">首页</a>
+      <a href="./#products">产品展示</a>
+      <a href="search/">产物库检索</a>
+      <a href="./#about">关于我们</a>
+      <a href="./#contact">联系方式</a>
+    </div>
+  </nav>
+</header>
+
+<main class="container">
+  <section class="quote-sec">
+    <div class="qhead">
+      <h1>询价清单</h1>
+      <a class="qback" href="search/">← 继续挑选结构</a>
+    </div>
+    <p class="note">从产物库挑选的目标结构会暂存在本机浏览器。清单仅你自己可见，不含价格——提交后由我们报价并回复。游客无需注册。</p>
+
+    <div class="qtoolbar">
+      <label><input type="checkbox" id="checkAll"> 全选</label>
+      <button type="button" id="btnRemove" class="qbtn ghost">删除所选</button>
+      <button type="button" id="btnClear" class="qbtn ghost">清空清单</button>
+      <span class="spacer"></span>
+      <a href="data:text/plain;charset=utf-8," id="btnCsv" class="qbtn ghost" download="询价清单.csv">下载 CSV</a>
+    </div>
+
+    <div class="qtable-wrap">
+      <table class="qtable">
+        <thead><tr>
+          <th style="width:34px"></th><th>目标结构</th><th style="width:150px">分类</th>
+          <th style="width:120px">分子式 / MW</th><th style="width:74px">数量</th><th style="width:64px">操作</th>
+        </tr></thead>
+        <tbody id="qbody"></tbody>
+      </table>
+      <div id="qempty" class="qempty" style="display:none">
+        <p>清单为空。去 <a href="search/">产物库检索</a> 挑选目标结构，点卡片上的「＋ 加入询价清单」。</p>
+      </div>
+    </div>
+
+    <div class="qfoot">
+      <div>已选 <b id="selCount">0</b> 项 · 清单共 <b id="totalCount">0</b> 项</div>
+      <button type="button" id="btnSubmit" class="qbtn primary">填写询价信息 →</button>
+    </div>
+
+    <div class="qform-wrap" id="qformWrap" style="display:none">
+      <h2>询价信息</h2>
+      <p class="note">填写后生成一个可直接发送的询价单。不会在本站提交或存储——内容只用于生成邮件正文，由你确认后发送。</p>
+      <form id="qform" class="qform">
+        <label>称呼 <input type="text" id="fName" placeholder="姓名" required></label>
+        <label>单位 <input type="text" id="fOrg" placeholder="公司 / 院校（选填）"></label>
+        <label>邮箱 <input type="email" id="fEmail" placeholder="用于接收报价" required></label>
+        <label>电话 <input type="tel" id="fPhone" placeholder="选填"></label>
+        <label class="full">备注 <textarea id="fNote" rows="3" placeholder="目标用途、纯度要求、期望交付时间等（选填）"></textarea></label>
+      </form>
+      <div class="qactions">
+        <button type="button" id="btnCopy" class="qbtn ghost">复制询价单</button>
+        <a id="btnMail" class="qbtn primary" href="mailto:caib@cocrystal.cn">打开邮件发送</a>
+      </div>
+      <pre id="qpreview" class="qpreview"></pre>
+    </div>
+  </section>
+</main>
+</body>
+</html>
