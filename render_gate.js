@@ -181,10 +181,13 @@ function argVal(name, def){
 }
 const FULL = argv.includes('--full');
 const CAL = argv.includes('--calibrate');
+const POOL = argv.includes('--pool');   // 首页代表池 rail_pool.json (293 类代表)
 const SAMPLE = +(argVal('--sample', 1200));
 const APPJS = argVal('--appjs', path.join(SEARCH, 'app.js'));
 let shards = [];
-{
+if (POOL){
+  shards = ['pool'];
+} else {
   const i = argv.indexOf('--shards');
   if (i >= 0){
     for (let k = i+1; k < argv.length && !argv[k].startsWith('--'); k++) shards.push(+argv[k]);
@@ -215,9 +218,10 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
   let totN = 0, totR = 0, totFail = 0;
   const bad = [];
   for (const sh of shards){
-    const p = path.join(DATA, 'products.' + sh + '.json');
-    if (!fs.existsSync(p)){ console.log('  ! 分片不存在: ' + p); continue; }
-    const arr = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const p = POOL ? path.join(DATA, 'rail_pool.json') : path.join(DATA, 'products.' + sh + '.json');
+    if (!fs.existsSync(p)){ console.log('  ! 数据文件不存在: ' + p); continue; }
+    const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const arr = POOL ? parsed.items : parsed;
     const step = FULL ? 1 : Math.max(1, Math.ceil(arr.length / SAMPLE));
     let n = 0, fail = 0;
     const agg = { cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, ringAng: 0, warn: 0 };
