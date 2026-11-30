@@ -1725,6 +1725,127 @@ function _prpFixLabelGap(blk){
   return best || blk;
 }
 
+/* 清查「歪歪扭扭」的 9-芳基吖啶-1,8-二酮一类: 先把稠合母核的 N 摆到正上方,
+ * 再把单点悬挂的芳基系链键摆到正下方; 只有摆正后仍压线/过近, 才沿系链方向纯拉长键。
+ * 只认「2~3 个六元环稠合 + 环内 N + 2 个环外羰基 O」这套骨架; 含五元环的咪唑/吡唑二酮不碰。 */
+function _prpUprightAcridinedione(blk){
+  if (!blk) return blk;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0;
+  if (!(nA > 3)) return blk;
+  const xy0 = _prpXYOf(P);
+  if (!xy0) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  if (bonds.length < 3) return blk;
+  let sysList = [];
+  try { sysList = _prpPendantSystems(adj, nA); } catch(e){ return blk; }
+  if (!sysList.length) return blk;
+  const sym = i => ((P.atomLines[i]||'').trim().split(/\s+/)[3] || '');
+  const coreRings = [];
+  for (const t of [5, 6, 7]){
+    let rs; try { rs = _prpFindRings(adj, nA, t); } catch(e){ rs = []; }
+    for (const r of rs) coreRings.push({ t, r });
+  }
+  let core = null, coreN = -1, carbonyls = 0;
+  for (const s of sysList){
+    if (s.S.size > 20) continue;
+    let six = 0, other = 0;
+    for (const { t, r } of coreRings){
+      if (!r.every(a => s.S.has(a))) continue;
+      if (t === 6) six++; else other++;
+    }
+    if (six < 2 || other) continue;              // 必须是全六元稠合母核, 不含五元/七元环
+    const ring6 = new Set();
+    for (const { t, r } of coreRings) if (t === 6 && r.every(a => s.S.has(a))) for (const a of r) ring6.add(a);
+    let n = -1, o = 0, ringO = 0, nCount = 0;
+    for (const a of s.S){
+      if (sym(a) === 'N'){ nCount++; if (n < 0) n = a; }   // 母核必须只有一个环内 N, 排除 N-N 哒嗪酮
+      /* 只数 C=O: 硝基 O 挂在 N 上, 羟基/甲氧基也不是羰基。至少一个羰基碳必须在六元环上,
+       * 否则是 N-芳基二羧酸吡啶那类"两个挂在外面的羧酸", 不是吖啶二酮母核。 */
+      if (sym(a) === 'C') for (const b of adj[a]) if (sym(b) === 'O' && adj[b].length === 1){
+        o++; if (ring6.has(a)) ringO++;
+      }
+    }
+    if (nCount === 1 && n >= 0 && o >= 2 && ringO >= 1){ core = s; coreN = n; carbonyls = o; break; }
+  }
+  if (!core || carbonyls < 2) return blk;
+  let cx = 0, cy = 0;
+  for (const a of core.S){ cx += xy0[a][0]; cy += xy0[a][1]; }
+  cx /= core.S.size; cy /= core.S.size;
+  const vx = xy0[coreN][0] - cx, vy = xy0[coreN][1] - cy, vl = Math.hypot(vx, vy);
+  if (!(vl > 1e-6)) return blk;
+  const wrap = t => { while (t > Math.PI) t -= 2*Math.PI; while (t < -Math.PI) t += 2*Math.PI; return t; };
+  const deg = t => t * 180 / Math.PI;
+
+  /* ① 整分子刚性旋转: 母核 N 必须朝上(+y)。bond length / ring angle 一个数都不变。 */
+  const dCore = wrap(Math.PI/2 - Math.atan2(vy, vx));
+  let qCore = xy0.map(p => [p[0], p[1]]);
+  if (Math.abs(deg(dCore)) > 2){
+    const ca = Math.cos(dCore), sa = Math.sin(dCore);
+    for (let i = 0; i < nA; i++){
+      const ux = qCore[i][0]-cx, uy = qCore[i][1]-cy;
+      qCore[i] = [cx + ca*ux - sa*uy, cy + sa*ux + ca*uy];
+    }
+  }
+  const blkCore = _prpSetXY(blk, qCore);
+
+  /* ② 单点悬挂的芳基环系: 系链键必须朝正下方(-y), 再谈拉长。 */
+  let pend = null, piv = -1;
+  for (const s of sysList){
+    if (s === core || s.ring.size !== 6) continue;
+    const p = adj[s.ipso].find(a => core.S.has(a));
+    if (p !== undefined){ pend = s; piv = p; break; }
+  }
+  if (!pend) return blkCore;
+  const dx = qCore[pend.ipso][0] - qCore[piv][0], dy = qCore[pend.ipso][1] - qCore[piv][1], dl = Math.hypot(dx, dy);
+  if (!(dl > 1e-6)) return blkCore;
+  const dPend = wrap(-Math.PI/2 - Math.atan2(dy, dx));
+  const q = qCore.map(p => [p[0], p[1]]);
+  if (Math.abs(deg(dPend)) > 2){
+    const ca = Math.cos(dPend), sa = Math.sin(dPend), px = qCore[piv][0], py = qCore[piv][1];
+    for (const a of pend.S){
+      const ux = qCore[a][0]-px, uy = qCore[a][1]-py;
+      q[a] = [px + ca*ux - sa*uy, py + sa*ux + ca*uy];
+    }
+  }
+
+  const ds = bonds.map(([a,b]) => Math.hypot(q[a][0]-q[b][0], q[a][1]-q[b][1]));
+  const med0 = ds.slice().sort((a,b)=>a-b)[(ds.length/2)|0] || 1;
+  const check = pts => {
+    const cand = _prpSetXY(blk, pts);
+    const r = _prpBondRatios(cand);
+    if (r.max > 2.59 || r.min < 0.70) return null;
+    if (_prpCrossCount(pts, bonds) > 0) return null;
+    if (_prpMinNB(pts, bonds, nA) < 0.40) return null;
+    if (_prpRingAngOf(cand) > 8.0) return null;
+    const sc = _prpScoreBlk(cand);
+    if (!(sc <= 600)) return null;
+    const dd = bonds.map(([a,b]) => Math.hypot(pts[a][0]-pts[b][0], pts[a][1]-pts[b][1]));
+    const med = dd.slice().sort((a,b)=>a-b)[(dd.length/2)|0] || 1;
+    return { cand, gap: _prpLabelGapInfo(P, pts, med, adj, bonds).gap };
+  };
+  const base = check(q);
+  if (base && base.gap >= LABEL_GAP_MIN) return base.cand;
+  /* ③ 摆正后仍压线: 只沿系链轴外推整个悬挂环系, 不再旋转母核或苯环。 */
+  let best = null, bestK = Infinity;
+  for (const floor of [LABEL_GAP_MIN, 0.55]){
+    for (let k = 0.1; k <= 1.6001; k += 0.1){
+      const pts = q.map(p => [p[0], p[1]]);
+      const push = med0 * k;
+      for (const a of pend.S) pts[a][1] -= push;
+      const r = check(pts);
+      if (r && r.gap >= floor && k < bestK){ best = r.cand; bestK = k; }
+    }
+    if (best) break;
+  }
+  if (best){
+    if (globalThis.__PRP_DBG) console.log('[prp] upright acridone: core', deg(dCore).toFixed(1), 'pendant', deg(dPend).toFixed(1), 'stretch', bestK.toFixed(1));
+    return best;
+  }
+  return blkCore;
+}
+
 /* ---------- 结构式绘制 ---------- */
 const _SVG_CACHE = new Map();
 /* W/H 默认 250×195(检索站卡片); 首页侧栏静态图要求 300×240, 由生成脚本传入。 */
@@ -1792,6 +1913,8 @@ function molToSVG(smiles, _w, _h){
         }
         blk = bestB;
       }
+      /* 清查歪斜: 先把这类稠合母核 N 摆正、芳基系链摆到正下方, 必要时只拉长系链键。 */
+      if (blk){ try { blk = _prpUprightAcridinedione(blk); } catch(e){ if (globalThis.__PRP_DBG) console.log('[prp] upright failed', e.message); } }
       /* 仍有键线交叉/原子过近时, 追加"悬挂环系翻面/外推"候选(2026-11-26)。 */
       if (blk){ try { blk = _prpFixCrowding(blk); } catch(e){} }
       /* 常规指标全过但带字母端基压在邻环键线上时, 追加"环系小角度旋转"候选(2026-11-28)。 */
