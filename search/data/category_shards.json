@@ -1,5 +1,5 @@
 {
-  "count": 2754359,
+  "count": 2755453,
   "default": "",
   "shardOrder": [
     "products.0.json",
@@ -106,7 +106,9 @@
     "products.101.json",
     "products.103.json",
     "products.104.json",
-    "products.105.json"
+    "products.105.json",
+    "products.106.json",
+    "products.107.json"
   ],
   "shardOffsets": {
     "products.0.json": 0,
@@ -213,7 +215,9 @@
     "products.101.json": 2743065,
     "products.103.json": 2743643,
     "products.104.json": 2752025,
-    "products.105.json": 2753759
+    "products.105.json": 2753759,
+    "products.106.json": 2754359,
+    "products.107.json": 2755126
   },
   "shardCounts": {
     "products.0.json": 61923,
@@ -320,7 +324,9 @@
     "products.101.json": 578,
     "products.103.json": 8382,
     "products.104.json": 1734,
-    "products.105.json": 600
+    "products.105.json": 600,
+    "products.106.json": 767,
+    "products.107.json": 327
   },
   "byCategory": {
     "席夫碱": [
@@ -1315,6 +1321,42 @@
     ],
     "哒嗪-3-甲氨基-6-取代": [
       "products.105.json"
+    ],
+    "哒嗪-3,5-二取代": [
+      "products.106.json"
+    ],
+    "哒嗪-3-取代": [
+      "products.106.json"
+    ],
+    "哒嗪-3,4,5-三取代": [
+      "products.106.json"
+    ],
+    "哒嗪-3-取代-6-碘": [
+      "products.106.json"
+    ],
+    "哒嗪-3,6-二取代-4,5-二甲基": [
+      "products.106.json"
+    ],
+    "哒嗪-3-取代-6-乙氧基": [
+      "products.106.json"
+    ],
+    "哒嗪-3,5-二氯酚醇硫取代": [
+      "products.107.json"
+    ],
+    "哒嗪-3-氯酚醇硫取代": [
+      "products.107.json"
+    ],
+    "哒嗪-3,4,5-三氯酚醇硫取代": [
+      "products.107.json"
+    ],
+    "哒嗪-3-氯-6-碘酚醇硫取代": [
+      "products.107.json"
+    ],
+    "哒嗪-3,6-二氯-4,5-二甲基酚醇硫取代": [
+      "products.107.json"
+    ],
+    "哒嗪-3-氯-6-乙氧基酚醇硫取代": [
+      "products.107.json"
     ]
   }
 }
