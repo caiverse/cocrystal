@@ -1,5 +1,5 @@
 {
-  "count": 2753759,
+  "count": 2754359,
   "default": "",
   "shardOrder": [
     "products.0.json",
@@ -105,7 +105,8 @@
     "products.100.json",
     "products.101.json",
     "products.103.json",
-    "products.104.json"
+    "products.104.json",
+    "products.105.json"
   ],
   "shardOffsets": {
     "products.0.json": 0,
@@ -211,7 +212,8 @@
     "products.100.json": 2740767,
     "products.101.json": 2743065,
     "products.103.json": 2743643,
-    "products.104.json": 2752025
+    "products.104.json": 2752025,
+    "products.105.json": 2753759
   },
   "shardCounts": {
     "products.0.json": 61923,
@@ -317,7 +319,8 @@
     "products.100.json": 2298,
     "products.101.json": 578,
     "products.103.json": 8382,
-    "products.104.json": 1734
+    "products.104.json": 1734,
+    "products.105.json": 600
   },
   "byCategory": {
     "席夫碱": [
@@ -1269,34 +1272,49 @@
       "products.103.json"
     ],
     "哒嗪-3-氨基-6-取代": [
-      "products.104.json"
+      "products.104.json",
+      "products.105.json"
     ],
     "哒嗪-3-甲基-6-取代": [
-      "products.104.json"
+      "products.104.json",
+      "products.105.json"
     ],
     "哒嗪-4-氨基-3,6-双取代": [
-      "products.104.json"
+      "products.104.json",
+      "products.105.json"
     ],
     "哒嗪-4-甲基-3,6-双取代": [
-      "products.104.json"
+      "products.104.json",
+      "products.105.json"
     ],
     "哒嗪-3-甲氧基-6-取代": [
-      "products.104.json"
+      "products.104.json",
+      "products.105.json"
     ],
     "哒嗪-3-肼基-6-取代": [
-      "products.104.json"
+      "products.104.json",
+      "products.105.json"
     ],
     "哒嗪-4-甲氧基-3,6-双取代": [
-      "products.104.json"
+      "products.104.json",
+      "products.105.json"
     ],
     "哒嗪-3-二甲氨基-6-取代": [
-      "products.104.json"
+      "products.104.json",
+      "products.105.json"
     ],
     "哒嗪-3,4,6-三取代": [
-      "products.104.json"
+      "products.104.json",
+      "products.105.json"
     ],
     "哒嗪-3-氯-6-腙": [
       "products.104.json"
+    ],
+    "哒嗪-3,6-二氯酚醇硫取代": [
+      "products.105.json"
+    ],
+    "哒嗪-3-甲氨基-6-取代": [
+      "products.105.json"
     ]
   }
 }
