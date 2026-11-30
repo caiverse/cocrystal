@@ -117,6 +117,17 @@
   @keyframes railDown{from{transform:translateY(-50%)}to{transform:translateY(0)}}
   @media(prefers-reduced-motion:reduce){.side-rail .rail-track{animation:none}}
   @media(max-width:1499px){.side-rail{display:none}}
+  /* ===== 核心优势：2×4 图标矩阵（参考毕得"X在毕得"版式，内容为本司实际业务） ===== */
+  .advgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px 18px;margin-top:8px}
+  .adv{display:flex;align-items:center;gap:11px;min-width:0}
+  .adv-icon{width:42px;height:42px;flex:none;border-radius:50%;background:#eef4f8;border:1px solid #dbe7ef;
+    display:flex;align-items:center;justify-content:center}
+  .adv-icon svg{width:23px;height:23px;fill:none;stroke:#6f94b8;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+  .adv-text{min-width:0}
+  .adv-text b{display:block;font-size:.95rem;color:#16283a;letter-spacing:.2px}
+  .adv-text small{display:block;font-size:.76rem;color:#708092;margin-top:4px;line-height:1.35}
+  @media(max-width:1100px){.advgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:640px){.advgrid{grid-template-columns:1fr;gap:16px}}
   /* 宽屏：内容区左右各留等于栏宽的边距，正好填满两栏之间，消除大空隙 */
   @media(min-width:1500px){
     .container,.nav{margin-left:200px;margin-right:200px;max-width:none}
@@ -169,6 +180,19 @@
   <a class="cta" href="#products">浏览产品展示 ↓</a>
 </header>
 <main class="container">
+  <section id="advantage">
+    <h2>核心优势</h2>
+    <div class="advgrid">
+      <div class="adv"><span class="adv-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6 20.2 7.3v9.4L12 21.4 3.8 16.7V7.3z"/><path d="M3.8 7.3 12 12l8.2-4.7M12 12v9.4"/></svg></span><span class="adv-text"><b>“晶”在共晶</b><small>共晶·盐型·多晶型系统筛选</small></span></div>
+      <div class="adv"><span class="adv-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9"/></svg></span><span class="adv-text"><b>“工”在共晶</b><small>分子设计·晶体工程·工艺放大</small></span></div>
+      <div class="adv"><span class="adv-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 19.6 7.6v8.8L12 20.8l-7.6-4.4V7.6z"/><path d="M12 3.2v5.2M19.6 7.6l-4.4 2.6M4.4 7.6l4.4 2.6M12 20.8v-5.2"/><circle cx="12" cy="12" r="2"/></svg></span><span class="adv-text"><b>“构”在共晶</b><small>单晶培养与结构确证</small></span></div>
+      <div class="adv"><span class="adv-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="M3 12.2l9 5 9-5M3 16.4l9 5 9-5"/></svg></span><span class="adv-text"><b>“材”在共晶</b><small>新型晶态功能材料定制开发</small></span></div>
+      <div class="adv"><span class="adv-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.5c3.9 0 6.8-2.8 6.8-6.6 0-2.9-1.8-4.9-2.9-6.9-1 1.9-2 2.9-3 2.9 0-2.9-1.2-4.9-3-6.9.1 4-4.7 6-4.7 10.9 0 3.8 2.9 6.6 6.8 6.6z"/></svg></span><span class="adv-text"><b>“燃”在共晶</b><small>无卤磷系阻燃剂分子设计</small></span></div>
+      <div class="adv"><span class="adv-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 3h5.6M10.2 3v6.1L5 18.4C4.3 19.7 5.2 21 6.7 21h10.6c1.5 0 2.4-1.3 1.7-2.6L13.8 9.1V3"/><path d="M7.4 15h9.2"/></svg></span><span class="adv-text"><b>“萃”在共晶</b><small>锂/镍/钴战略金属绿色萃取剂</small></span></div>
+      <div class="adv"><span class="adv-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5.4" rx="7.6" ry="2.8"/><path d="M4.4 5.4v13.2c0 1.5 3.4 2.8 7.6 2.8s7.6-1.3 7.6-2.8V5.4M4.4 12c0 1.5 3.4 2.8 7.6 2.8s7.6-1.3 7.6-2.8"/></svg></span><span class="adv-text"><b>“库”在共晶</b><small>275万+产物库·结构实时检索</small></span></div>
+      <div class="adv"><span class="adv-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.8s-7.8-4.9-7.8-10.6A4.4 4.4 0 0 1 12 7.5a4.4 4.4 0 0 1 7.8 2.7c0 5.7-7.8 10.6-7.8 10.6z"/></svg></span><span class="adv-text"><b>“服”在共晶</b><small>一站式研发外包与技术服务</small></span></div>
+    </div>
+  </section>
   <section id="products">
     <h2>产品展示</h2>
     <p class="note">产品编号规则：CC（cocrystal）＋ 三位序号（CC-001 起）。可用搜索框按编号 / 名称 / 分类 / 关键词检索，或点分类筛选。</p>
