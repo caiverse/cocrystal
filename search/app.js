@@ -1747,7 +1747,7 @@ function _prpUprightAcridinedione(blk){
     let rs; try { rs = _prpFindRings(adj, nA, t); } catch(e){ rs = []; }
     for (const r of rs) coreRings.push({ t, r });
   }
-  let core = null, coreN = -1, carbonyls = 0;
+  let core = null, coreN = -1, carbonyls = 0, coreRing6 = new Set();
   for (const s of sysList){
     if (s.S.size > 20) continue;
     let six = 0, other = 0;
@@ -1767,7 +1767,7 @@ function _prpUprightAcridinedione(blk){
         o++; if (ring6.has(a)) ringO++;
       }
     }
-    if (nCount === 1 && n >= 0 && o >= 2 && ringO >= 1){ core = s; coreN = n; carbonyls = o; break; }
+    if (nCount === 1 && n >= 0 && o >= 2 && ringO >= 1){ core = s; coreN = n; carbonyls = o; coreRing6 = ring6; break; }
   }
   if (!core || carbonyls < 2) return blk;
   let cx = 0, cy = 0;
@@ -1825,25 +1825,151 @@ function _prpUprightAcridinedione(blk){
     const med = dd.slice().sort((a,b)=>a-b)[(dd.length/2)|0] || 1;
     return { cand, gap: _prpLabelGapInfo(P, pts, med, adj, bonds).gap };
   };
+  /* ④ 羰基 O 归位(2026-11-30 用户抓错): 环上 sp2 羰基碳的三条键应互成约 120°。
+   *   RDKit 原始坐标常把 C=O 画成 139°/101° 或 154°/86°, 肉眼看就是"歪的"。
+   *   只移动 O: 方向取两条环键单位向量之和的反方向(外角平分线), 键长保持不变。 */
+  const fixCarbonyls = pts => {
+    const out = pts.map(p => [p[0], p[1]]);
+    let moved = 0;
+    for (const c of coreRing6){
+      if (sym(c) !== 'C') continue;
+      const os = adj[c].filter(a => sym(a) === 'O' && adj[a].length === 1);
+      if (os.length !== 1) continue;
+      const nb = adj[c].filter(a => sym(a) === 'C' && coreRing6.has(a));
+      if (nb.length !== 2) continue;
+      const u1x = pts[nb[0]][0]-pts[c][0], u1y = pts[nb[0]][1]-pts[c][1], l1 = Math.hypot(u1x, u1y);
+      const u2x = pts[nb[1]][0]-pts[c][0], u2y = pts[nb[1]][1]-pts[c][1], l2 = Math.hypot(u2x, u2y);
+      if (!(l1 > 1e-6 && l2 > 1e-6)) continue;
+      const sx = u1x/l1 + u2x/l2, sy = u1y/l1 + u2y/l2, sl = Math.hypot(sx, sy);
+      const o = os[0], d = Math.hypot(pts[o][0]-pts[c][0], pts[o][1]-pts[c][1]);
+      if (!(sl > 1e-6 && d > 1e-6)) continue;
+      out[o] = [pts[c][0] - sx/sl*d, pts[c][1] - sy/sl*d];
+      moved++;
+    }
+    return moved ? out : pts;
+  };
+  const finish = pts => {
+    const fixed = fixCarbonyls(pts);
+    const r = check(fixed);
+    return r ? r.cand : _prpSetXY(blk, pts);
+  };
   const base = check(q);
-  if (base && base.gap >= LABEL_GAP_MIN) return base.cand;
+  if (base && base.gap >= LABEL_GAP_MIN) return finish(q);
   /* ③ 摆正后仍压线: 只沿系链轴外推整个悬挂环系, 不再旋转母核或苯环。 */
-  let best = null, bestK = Infinity;
+  let best = null, bestPts = null, bestK = Infinity;
   for (const floor of [LABEL_GAP_MIN, 0.55]){
     for (let k = 0.1; k <= 1.6001; k += 0.1){
       const pts = q.map(p => [p[0], p[1]]);
       const push = med0 * k;
       for (const a of pend.S) pts[a][1] -= push;
       const r = check(pts);
-      if (r && r.gap >= floor && k < bestK){ best = r.cand; bestK = k; }
+      if (r && r.gap >= floor && k < bestK){ best = r.cand; bestPts = pts; bestK = k; }
     }
     if (best) break;
   }
   if (best){
     if (globalThis.__PRP_DBG) console.log('[prp] upright acridone: core', deg(dCore).toFixed(1), 'pendant', deg(dPend).toFixed(1), 'stretch', bestK.toFixed(1));
-    return best;
+    return finish(bestPts);
   }
-  return blkCore;
+  return finish(qCore);
+}
+
+/* 羰基角终检: label-gap 修复器会旋转端基, 可能把已摆好的 C=O 又转歪。
+ * 在 molToSVG 最末端再跑一次, 只把这类母核环上的 C=O 放回两条环键的角平分线。 */
+function _prpFinalizeAcridoneCarbonyls(blk){
+  if (!blk) return blk;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0;
+  if (!(nA > 3)) return blk;
+  const xy = _prpXYOf(P);
+  if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const sym = i => ((P.atomLines[i]||'').trim().split(/\s+/)[3] || '');
+  const dbl = new Set();
+  for (const line of P.bondLines){
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)/);
+    if (m && +m[3] === 2){ const a = +m[1]-1, c = +m[2]-1; dbl.add(a+'-'+c); dbl.add(c+'-'+a); }
+  }
+  const rings = [];
+  for (const t of [5,6,7]){
+    let rs; try { rs = _prpFindRings(adj, nA, t); } catch(e){ rs = []; }
+    for (const r of rs) rings.push({ t, r });
+  }
+  let core6 = null, coreSys = null;
+  let sysList = [];
+  try { sysList = _prpPendantSystems(adj, nA); } catch(e){ sysList = []; }
+  for (const s of sysList){
+    if (s.S.size > 20) continue;
+    let six = 0, other = 0;
+    for (const { t, r } of rings) if (r.every(a => s.S.has(a))){ if (t === 6) six++; else other++; }
+    if (six < 2 || other) continue;
+    const r6 = new Set();
+    for (const { t, r } of rings) if (t === 6 && r.every(a => s.S.has(a))) for (const a of r) r6.add(a);
+    let nCount = 0, carbonyl = 0, ringCarbonyl = 0;
+    for (const a of s.S){
+      if (sym(a) === 'N') nCount++;
+      if (sym(a) !== 'C') continue;
+      for (const b of adj[a]) if (sym(b) === 'O' && dbl.has(a+'-'+b)){
+        carbonyl++; if (r6.has(a)) ringCarbonyl++;
+      }
+    }
+    if (nCount === 1 && carbonyl >= 2 && ringCarbonyl >= 1){ core6 = r6; coreSys = s; break; }
+  }
+  if (!core6 || !coreSys) return blk;
+  /* 同一个分子里若悬挂环系自带环羰基(4-羟基喹啉、尿嘧啶等)也一并归位。 */
+  const target6 = new Set();
+  for (const { t, r } of rings) if (t === 6) for (const a of r) target6.add(a);
+  let pend = null, piv = -1;
+  for (const s of sysList){
+    if (s === coreSys) continue;
+    const p = adj[s.ipso].find(a => coreSys.S.has(a));
+    if (p !== undefined){ pend = s; piv = p; break; }
+  }
+  const ds0 = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1])).sort((a,b)=>a-b);
+  const med0 = ds0[(ds0.length/2)|0] || 1;
+  let ux = 0, uy = 0;
+  if (pend){
+    const vx = xy[pend.ipso][0]-xy[piv][0], vy = xy[pend.ipso][1]-xy[piv][1], vl = Math.hypot(vx, vy);
+    if (vl > 1e-6){ ux = vx/vl; uy = vy/vl; }
+  }
+  const make = k => {
+    const q = xy.map(p => [p[0], p[1]]);
+    let moved = 0;
+    for (const c of target6){
+      if (sym(c) !== 'C') continue;
+      const os = adj[c].filter(a => sym(a) === 'O' && dbl.has(c+'-'+a));
+      const nb = adj[c].filter(a => target6.has(a) && sym(a) !== 'O');
+      if (os.length !== 1 || nb.length !== 2) continue;
+      const u1x = xy[nb[0]][0]-xy[c][0], u1y = xy[nb[0]][1]-xy[c][1], l1 = Math.hypot(u1x, u1y);
+      const u2x = xy[nb[1]][0]-xy[c][0], u2y = xy[nb[1]][1]-xy[c][1], l2 = Math.hypot(u2x, u2y);
+      if (!(l1 > 1e-6 && l2 > 1e-6)) continue;
+      const sx = u1x/l1 + u2x/l2, sy = u1y/l1 + u2y/l2, sl = Math.hypot(sx, sy);
+      const o = os[0], d = Math.hypot(xy[o][0]-xy[c][0], xy[o][1]-xy[c][1]);
+      if (!(sl > 1e-6 && d > 1e-6)) continue;
+      q[o] = [xy[c][0] - sx/sl*d, xy[c][1] - sy/sl*d];
+      moved++;
+    }
+    if (!moved) return null;
+    if (k && pend && (ux || uy)) for (const a of pend.S) q[a] = [q[a][0] + ux*med0*k, q[a][1] + uy*med0*k];
+    const cand = _prpSetXY(blk, q);
+    const r = _prpBondRatios(cand);
+    if (r.max > 2.59 || r.min < 0.70) return null;
+    if (_prpCrossCount(q, bonds) > 0) return null;
+    if (_prpMinNB(q, bonds, nA) < 0.40) return null;
+    if (_prpRingAngOf(cand) > 8.0) return null;
+    const ds = bonds.map(([a,b]) => Math.hypot(q[a][0]-q[b][0], q[a][1]-q[b][1])).sort((a,b)=>a-b);
+    const med = ds[(ds.length/2)|0] || 1;
+    if (_prpLabelGapInfo(P, q, med, adj, bonds).gap < 0.50) return null;
+    return cand;
+  };
+  const direct = make(0);
+  if (direct) return direct;
+  if (pend && (ux || uy)) for (let k = 0.1; k <= 1.6001; k += 0.1){
+    const c = make(k);
+    if (c) return c;
+  }
+  return blk;
 }
 
 /* ---------- 结构式绘制 ---------- */
@@ -1919,6 +2045,8 @@ function molToSVG(smiles, _w, _h){
       if (blk){ try { blk = _prpFixCrowding(blk); } catch(e){} }
       /* 常规指标全过但带字母端基压在邻环键线上时, 追加"环系小角度旋转"候选(2026-11-28)。 */
       if (blk){ try { blk = _prpFixLabelGap(blk); } catch(e){} }
+      /* 标签修复可能把 C=O 又转歪; 最后统一归位到环键角平分线。 */
+      if (blk){ try { blk = _prpFinalizeAcridoneCarbonyls(blk); } catch(e){} }
       // 调试/审计钩子: 让离线审计脚本能拿到"这一张图实际用的坐标"(浏览器控制台也可查)
       if (blk) globalThis.__PRP_LASTBLK = blk;
       // 关键修正(2026-11-05, C=N 交叉双键): RDKit 写 molblock 时会把"未指定 E/Z 的双键"

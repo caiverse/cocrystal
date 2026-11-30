@@ -389,7 +389,7 @@
 })();
 </script>
 <script src="quote-store.js?v=1"></script>
-<script src="rails.js?v=301"></script>
+<script src="rails.js?v=302"></script>
 <script>
 /* 两侧滚动代表池：按本地日期每天换一批（293 类代表 / 15 批 / 每批 20 条）。
  * rails.js 只提供数据, 本段负责切片; 生成器 _gen_rails.js 不再重写渲染逻辑。 */
@@ -416,7 +416,7 @@
     var a=document.createElement('a');
     a.className='rail-card'; a.href='search/';
     a.title=(d.name||'')+'  ('+(d.code||'')+')';
-    a.innerHTML='<img loading="lazy" src="'+d.svg+'" alt="'+(d.name||'')+'">'
+    a.innerHTML='<img loading="lazy" src="'+d.svg+'?v='+(window.RAIL_VERSION||1)+'" alt="'+(d.name||'')+'">'
       +'<span class="rc-cat">'+(d.cat||'')+'</span>'
       +'<span class="rc-name">'+(d.name||'')+'</span>'
       +'<span class="rc-code">'+(d.code||'')+'</span>';
