@@ -1,7 +1,7 @@
 {
   "radius": 2,
   "fpSize": 2048,
-  "numRecords": 2752025,
+  "numRecords": 2753759,
   "rdkit": "2026.09.1",
   "format": "chunked: per-file uint32 n + per-record(uint16 count, count*uint16 bits)",
   "chunks": [
@@ -77,7 +77,8 @@
     "fp.69.bin",
     "fp.70.bin",
     "fp.71.bin",
-    "fp.72.bin"
+    "fp.72.bin",
+    "fp.73.bin"
   ],
   "counts": [
     920660,
@@ -152,6 +153,7 @@
     25000,
     2298,
     578,
-    8382
+    8382,
+    1734
   ]
 }
