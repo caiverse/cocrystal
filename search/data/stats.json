@@ -1,6 +1,6 @@
 {
-  "total": 2756599,
-  "with_smiles": 2756599,
+  "total": 2772327,
+  "with_smiles": 2772327,
   "without_smiles": 0,
   "smiles_invalid_dropped": 0,
   "coverage_pct": 100.0,
@@ -333,7 +333,11 @@
     "咪唑并[1,2-b]哒嗪-3-胺-6-酚醇硫取代",
     "哒嗪-3-甲酸乙酯-6-酚醇硫取代",
     "哒嗪-6-叔丁氧基-3-酚醇硫取代",
-    "哒嗪-4-甲酸-3,6-酚醇硫取代"
+    "哒嗪-4-甲酸-3,6-酚醇硫取代",
+    "三聚氯氰-胺解N取代",
+    "三聚氯氰-醇解O取代",
+    "三聚氯氰-硫醇解S取代",
+    "三聚氯氰-分步不对称取代"
   ],
   "by_category": {
     "席夫碱": 75047,
@@ -665,7 +669,11 @@
     "咪唑并[1,2-b]哒嗪-3-胺-6-酚醇硫取代": 55,
     "哒嗪-3-甲酸乙酯-6-酚醇硫取代": 55,
     "哒嗪-6-叔丁氧基-3-酚醇硫取代": 52,
-    "哒嗪-4-甲酸-3,6-酚醇硫取代": 55
+    "哒嗪-4-甲酸-3,6-酚醇硫取代": 55,
+    "三聚氯氰-胺解N取代": 112,
+    "三聚氯氰-醇解O取代": 34,
+    "三聚氯氰-硫醇解S取代": 9,
+    "三聚氯氰-分步不对称取代": 15573
   },
   "by_library": {
     "席夫碱产物库_胺醛对应产物表_2026-10-29.csv": 75047,
@@ -807,8 +815,12 @@
     "pyridazine_series6_products_cleaned.csv": 767,
     "pyridazine_series6_O_S_products_cleaned.csv": 327,
     "pyridazine_series10B_products_cleaned.csv": 767,
-    "pyridazine_series10B_O_S_products_cleaned.csv": 379
+    "pyridazine_series10B_O_S_products_cleaned.csv": 379,
+    "TCC_N_products_cleaned.csv": 112,
+    "TCC_O_products_cleaned.csv": 34,
+    "TCC_S_products_cleaned.csv": 9,
+    "TCC_ASYM_products_cleaned.csv": 15573
   },
-  "n_product": 330,
+  "n_product": 334,
   "n_reagent": 4
 }
