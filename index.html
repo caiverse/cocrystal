@@ -105,14 +105,21 @@
   .side-rail.right .rail-track{animation-name:railDown}
   .side-rail:hover .rail-track{animation-play-state:paused}
   .side-rail .rail-card{pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:5px;
+    max-width:100%;min-width:0;overflow:hidden;
     text-decoration:none;background:#fff;border:1px solid var(--border);border-radius:12px;padding:9px 7px 8px;
     box-shadow:0 1px 4px rgba(20,40,60,.06);transition:.18s}
   .side-rail .rail-card:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 4px 12px rgba(20,40,60,.12)}
-  .side-rail .rail-card img{width:100%;height:98px;object-fit:contain;display:block}
-  .side-rail .rc-cat{font-size:.62rem;color:var(--accent2);background:#e6f4f1;padding:1px 8px;border-radius:999px;white-space:nowrap}
+  .side-rail .rail-card img{width:100%;max-width:100%;height:98px;object-fit:contain;display:block}
+  /* 长类别名必须折行并限两行：nowrap 会横向撑破卡片 */
+  .side-rail .rc-cat{font-size:.62rem;line-height:1.25;color:var(--accent2);background:#e6f4f1;
+    padding:1px 6px;border-radius:8px;max-width:100%;text-align:center;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+    overflow-wrap:anywhere;word-break:break-word}
   .side-rail .rc-name{font-size:.72rem;line-height:1.25;color:var(--text);text-align:center;
-    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .side-rail .rc-code{font-size:.62rem;color:#9aa3ad;font-family:ui-monospace,Menlo,Consolas,monospace}
+    max-width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+    overflow-wrap:anywhere;word-break:break-word}
+  .side-rail .rc-code{font-size:.62rem;color:#9aa3ad;font-family:ui-monospace,Menlo,Consolas,monospace;
+    max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   @keyframes railUp{from{transform:translateY(0)}to{transform:translateY(-50%)}}
   @keyframes railDown{from{transform:translateY(-50%)}to{transform:translateY(0)}}
   @media(prefers-reduced-motion:reduce){.side-rail .rail-track{animation:none}}
@@ -250,7 +257,7 @@
     <p style="margin-top:16px">欢迎通过邮箱或电话与我们联系，洽谈合作与技术交流。</p>
   </section>
 </main>
-<footer><img class="flogo" src="logo-compact-sm.svg?v=2" alt="长沙共晶科技有限公司" width="430" height="120">© <span id="year"></span> 长沙共晶科技有限公司 · Powered by cocrystal.cn　·　<a href="brand/" style="color:inherit;text-decoration:none;border-bottom:1px solid #cfdfe2">品牌素材</a>
+<footer><img class="flogo" src="logo-compact-sm.svg?v=3" alt="长沙共晶科技有限公司" width="430" height="120">© <span id="year"></span> 长沙共晶科技有限公司 · Powered by cocrystal.cn　·　<a href="brand/" style="color:inherit;text-decoration:none;border-bottom:1px solid #cfdfe2">品牌素材</a>
 <div class="visitstats" id="visitStats">
   <span>总访问量 <b id="vercount_value_site_pv">—</b> 次</span>
   <span class="vs-sep">·</span>
