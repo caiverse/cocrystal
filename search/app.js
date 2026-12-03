@@ -2094,7 +2094,11 @@ function _updateMeta(){
   if (!el) return;
   const loaded = LOADED_SHARDS.size ? [...LOADED_SHARDS].reduce((s,n)=>s+(CATMAP && CATMAP.shardCounts ? CATMAP.shardCounts[n] : 0), 0) : 0;
   if (CURRENT_SCOPE){
-    el.textContent = `${CURRENT_SCOPE} · 已载 ${loaded.toLocaleString()} 条 / 全库 ${TOTAL_COUNT.toLocaleString()} 条`;
+    // 分片里可能混有其他 g 的记录(如 products.2 混了 2411 条别的类别),
+    // 用 stats 的类别计数才与下拉框标注一致, 不能用分片物理总数。
+    const scoped = (STATS_GLOBAL && STATS_GLOBAL.by_category && STATS_GLOBAL.by_category[CURRENT_SCOPE] != null)
+      ? STATS_GLOBAL.by_category[CURRENT_SCOPE] : loaded;
+    el.textContent = `${CURRENT_SCOPE} · 已载 ${scoped.toLocaleString()} 条 / 全库 ${TOTAL_COUNT.toLocaleString()} 条`;
   } else if (loaded < TOTAL_COUNT){
     el.textContent = `已载 ${loaded.toLocaleString()} / ${TOTAL_COUNT.toLocaleString()} 条（搜索将自动补全）`;
   } else {
