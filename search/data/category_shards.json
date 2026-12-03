@@ -1,5 +1,5 @@
 {
-  "count": 2777123,
+  "count": 3322874,
   "default": "",
   "shardOrder": [
     "products.0.json",
@@ -126,7 +126,16 @@
     "products.122.json",
     "products.123.json",
     "products.124.json",
-    "products.125.json"
+    "products.125.json",
+    "products.126.json",
+    "products.127.json",
+    "products.128.json",
+    "products.129.json",
+    "products.130.json",
+    "products.131.json",
+    "products.132.json",
+    "products.133.json",
+    "products.134.json"
   ],
   "shardOffsets": {
     "products.0.json": 0,
@@ -253,7 +262,16 @@
     "products.122.json": 2774327,
     "products.123.json": 2775121,
     "products.124.json": 2775725,
-    "products.125.json": 2776519
+    "products.125.json": 2776519,
+    "products.126.json": 2777123,
+    "products.127.json": 2837826,
+    "products.128.json": 2898444,
+    "products.129.json": 2959040,
+    "products.130.json": 3019743,
+    "products.131.json": 3080361,
+    "products.132.json": 3140957,
+    "products.133.json": 3201660,
+    "products.134.json": 3262278
   },
   "shardCounts": {
     "products.0.json": 61923,
@@ -380,7 +398,16 @@
     "products.122.json": 794,
     "products.123.json": 604,
     "products.124.json": 794,
-    "products.125.json": 604
+    "products.125.json": 604,
+    "products.126.json": 60703,
+    "products.127.json": 60618,
+    "products.128.json": 60596,
+    "products.129.json": 60703,
+    "products.130.json": 60618,
+    "products.131.json": 60596,
+    "products.132.json": 60703,
+    "products.133.json": 60618,
+    "products.134.json": 60596
   },
   "byCategory": {
     "席夫碱": [
@@ -1489,7 +1516,16 @@
       "products.122.json",
       "products.123.json",
       "products.124.json",
-      "products.125.json"
+      "products.125.json",
+      "products.126.json",
+      "products.127.json",
+      "products.128.json",
+      "products.129.json",
+      "products.130.json",
+      "products.131.json",
+      "products.132.json",
+      "products.133.json",
+      "products.134.json"
     ]
   }
 }
