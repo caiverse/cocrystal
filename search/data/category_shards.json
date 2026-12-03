@@ -1511,20 +1511,38 @@
     "2,4-二氯-6-苯基三嗪-亲核取代": [
       "products.120.json"
     ],
-    "氨基三嗪-芳香醛缩合席夫碱": [
+    "三嗪-醛单缩合席夫碱": [
       "products.121.json",
       "products.122.json",
       "products.123.json",
       "products.124.json",
-      "products.125.json",
-      "products.126.json",
-      "products.127.json",
-      "products.128.json",
-      "products.129.json",
-      "products.130.json",
-      "products.131.json",
-      "products.132.json",
-      "products.133.json",
+      "products.125.json"
+    ],
+    "三嗪-醛双缩合-1": [
+      "products.126.json"
+    ],
+    "三嗪-醛双缩合-2": [
+      "products.127.json"
+    ],
+    "三嗪-醛双缩合-3": [
+      "products.128.json"
+    ],
+    "三嗪-醛双缩合-4": [
+      "products.129.json"
+    ],
+    "三嗪-醛双缩合-5": [
+      "products.130.json"
+    ],
+    "三嗪-醛双缩合-6": [
+      "products.131.json"
+    ],
+    "三嗪-醛双缩合-7": [
+      "products.132.json"
+    ],
+    "三嗪-醛双缩合-8": [
+      "products.133.json"
+    ],
+    "三嗪-醛双缩合-9": [
       "products.134.json"
     ]
   }
