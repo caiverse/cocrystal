@@ -52,6 +52,21 @@ SHARD_RE = re.compile(r'products\.(\d+)\.json$')
 CODE_RE = re.compile(r'^CC-[0-9A-Za-z]{9}(?:-\d+)?$')
 # 名称中不允许出现原料/编号尾巴；命名必须是产物结构本身的名字
 BAD_NAME_RE = re.compile(r'CAS\s*\d|\[aldehyde\s*:|\[anhydride\s*:|\(diphenyl(?:phosphinic|chloro)|from aromatic (?:amine|diamine)', re.I)
+# 2026-12-03 增补：中文/英文方括号原料标签、工序备注、连字符重复、括号不配对
+BAD_NAME_RE2 = re.compile(r'[【［]\s*(?:醛|酸酐|二酮)\s*[：:]|\[\s*(?:aldehyde|anhydride|diketone)\s*:'
+                          r'|[（(][^）)]*(?:排除|期望|待定|备注)[^）)]*[）)]|--')
+PAREN_PAIRS = {'(': ')', '（': '）', '[': ']', '［': '］', '【': '】'}
+
+
+def paren_ok(s):
+    st = []
+    for ch in s:
+        if ch in PAREN_PAIRS:
+            st.append(PAREN_PAIRS[ch])
+        elif ch in ')]）］】':
+            if not st or st.pop() != ch:
+                return False
+    return not st
 
 
 def changed_shards():
@@ -118,15 +133,48 @@ def main():
                 bad_code += 1
                 if len(samples) < 3: samples.append(('CODE-SEMANTIC', c, base))
             for key in ('n', 'e'):
-                if BAD_NAME_RE.search(r.get(key, '')):
+                if BAD_NAME_RE.search(r.get(key, '')) or BAD_NAME_RE2.search(r.get(key, '')):
                     bad_name += 1
                     if len(samples) < 3: samples.append(('NAME-' + key, r.get(key, '')[:100], ''))
+                elif not paren_ok(r.get(key, '')):
+                    bad_name += 1
+                    if len(samples) < 3: samples.append(('PAREN-' + key, r.get(key, '')[:100], ''))
         smis, ens = {r['s'] for r in rs}, {r.get('e', '') for r in rs}
         dup_name = len(ens) != len(smis)
-        print('分片 %d: %d 条 | 码形异常 %d | 码语义异常 %d | 名称夹带原料/CAS %d | 英文名与结构非一一 %s'
-              % (i, len(rs), bad_shape, bad_code, bad_name, dup_name))
+        # 2026-12-03 增补：一个名字只能对应一个结构。中文名重复而结构不同 = 套模板命名，
+        # 三嗪双缩合库曾因此 10 万条名不符实。判「新增回归」而非「绝对为零」：
+        # 老库里命名引擎遗留的同名异构（吲唑库 5,149 条）不该把整条发布线锁死，
+        # 但只要本次改动让某个分片的同名异构变多，就 FAIL。
+        zh2smi = {}
+        dup_zh = 0
+        for r in rs:
+            k = r.get('n', '')
+            s = r.get('s', '')
+            if k in zh2smi and zh2smi[k] != s:
+                dup_zh += 1
+            zh2smi.setdefault(k, s)
+        old_dup = -1
+        try:
+            old = subprocess.run(['git', '-C', REPO, 'show', 'HEAD:search/data/products.%d.json' % i],
+                                 capture_output=True, text=True, check=True).stdout
+            seen = {}
+            old_dup = 0
+            # HEAD 里的名字可能还带【醛：…】/［酸酐：…］这类原料标签（标签会人为把重名拆开），
+            # 比较前先把标签剥掉，否则"删标签"会被误判成"新增同名异构"。
+            drop = re.compile(r'\s*[［【\[]\s*(?:醛|酸酐|二酮)\s*[：:].*[］】\]]\s*$|\s*\[(?:aldehyde|anhydride|diketone)\s*:.*\]\s*$', re.I)
+            for r in json.loads(old):
+                k, s = drop.sub('', r.get('n', '')), r.get('s', '')
+                if k in seen and seen[k] != s:
+                    old_dup += 1
+                seen.setdefault(k, s)
+        except Exception:
+            pass
+        dup_regress = dup_zh > max(old_dup, 0)
+        print('分片 %d: %d 条 | 码形异常 %d | 码语义异常 %d | 名称夹带原料/CAS %d | 英文名与结构非一一 %s | 中文同名异构 %d（HEAD %s）%s'
+              % (i, len(rs), bad_shape, bad_code, bad_name, dup_name, dup_zh,
+                 '-' if old_dup < 0 else old_dup, ' ← 新增回归' if dup_regress else ''))
         for s in samples: print('   ', s)
-        if bad_shape or bad_code or bad_name or dup_name:
+        if bad_shape or bad_code or bad_name or dup_name or dup_regress:
             fails.append('分片 %d 未通过（见上）' % i)
 
     man = json.load(open(DATA + '/products.manifest.json', encoding='utf-8'))
