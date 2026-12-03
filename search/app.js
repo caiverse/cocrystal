@@ -2297,7 +2297,9 @@ async function search(){
         if (mySeq !== SEARCH_SEQ) return;
       }
     } else if (!terms.length){
-      // 首屏: 保持 load() 设的默认库 scope, 不补全、不清空, 让用户看到"当前库 XXX · 已载 N 条"
+      // 首屏(cat=默认库)走上面的 if(cat)。这里只可能是用户主动切到"全部分类",
+      // 必须清掉旧 scope, 否则下拉是"全部分类"却显示"当前库 XXX"且不过滤。
+      if (CURRENT_SCOPE) CURRENT_SCOPE = '';
       _updateMeta();
     } else {
       /* 有关键词 + 全部分类: 两段式。
@@ -2348,8 +2350,9 @@ async function search(){
     page = 0;
     const dt = (performance.now() - t0).toFixed(0);
     const modeHint = isCodeQuery ? '（按产品代码精确检索）' : '';
-    const scopeHint = (!cat && terms.length && LOADED_SHARDS.size < MANIFEST.shards.length)
-      ? ' · 已载 ' + LOADED_SHARDS.size + '/' + MANIFEST.shards.length + ' 分片（后台补全中，稍后自动扩展到全库）'
+    const scopeHint = (!cat && LOADED_SHARDS.size < MANIFEST.shards.length)
+      ? ' · 已载 ' + LOADED_SHARDS.size + '/' + MANIFEST.shards.length + ' 分片'
+        + (terms.length ? '（后台补全中，稍后自动扩展到全库）' : '（输入关键词或选类别以扩展）')
       : (CURRENT_SCOPE ? ' · 当前库：' + CURRENT_SCOPE : '');
     _setStatus('匹配 <b>' + FILTERED.length.toLocaleString() + '</b> 条 · 用时 ' + dt + ' ms' + modeHint + scopeHint);
     render();
