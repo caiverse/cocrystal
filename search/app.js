@@ -1074,6 +1074,9 @@ function _prpBondRatios(blk){
 }
 function _prpMinBondRatio(blk){ return _prpBondRatios(blk).min; }
 function _prpHasShortBond(blk, floor){ return _prpBondRatios(blk).min < floor; }
+/* 长键判据(2026-12-04): coordgen 偶发把一根非端基键画成 2.8 倍中位的"游丝"。
+ *   闸门 FAIL 线是 2.6, 这里取 2.59 与之对齐。 */
+function _prpHasLongBond(blk, ceil){ return _prpBondRatios(blk).max > ceil; }
 /* 环内角平均偏差(与 render_gate.js 同口径), 用于"环角兜底"换坐标。 */
 function _prpRingAngOf(blk){
   let P; try { P = _prpParseV2000(blk); } catch(e){ return 0; }
@@ -1361,6 +1364,14 @@ function _prpFixCrowding(blk){
   let sysList = [];
   try { sysList = _prpPendantSystems(adj, nA); } catch(e){ sysList = []; }
   if (!sysList.length) return blk;
+  /* 交叉键涉及的重原子(供下方「单环系角度扫描」定位该扫哪个环系) */
+  const crossAtoms = new Set();
+  if (c0 > 0) for (let i = 0; i < bonds.length; i++) for (let j = i+1; j < bonds.length; j++){
+    const [a, b] = bonds[i], [e, f] = bonds[j];
+    if (a === e || a === f || b === e || b === f) continue;
+    if (_prpSegX(xy[a], xy[b], xy[e], xy[f])){ crossAtoms.add(a); crossAtoms.add(b); crossAtoms.add(e); crossAtoms.add(f); }
+  }
+  const SWEEP_ANGLES = [-90,-60,-45,-30,-20,-10,10,20,30,45,60,90];
   const cands = [];
   for (const { S, ipso, ring } of sysList){
     const piv = adj[ipso].find(a => !S.has(a));
@@ -1422,6 +1433,21 @@ function _prpFixCrowding(blk){
         }
       }
     }
+    /* ★ 2026-12-04 单环系角度扫描: 旧版每个环系只试「理想 120° 对齐」这一个角度,
+     *   系链方向本来就端正时等于没得选。CC-CN3BPj3tP / CC-q2c8w1lub (aza-Pudovik 双苄酯)
+     *   的 N9-C10 × O26-C27 交叉就卡在这: 只需把苄基苯环绕 P-O 支点转 20~40° 就能消掉,
+     *   但候选集里压根没有这个角度。只扫「交叉键涉及原子所在」的环系, 4 个环系也不会爆。 */
+    if (c0 > 0 && [...S].some(a => crossAtoms.has(a)))
+      for (const center of [piv, ipso]) for (const deg of SWEEP_ANGLES){
+        const p2 = xy.map(p => [p[0], p[1]]);
+        const th = deg * Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+        const px = p2[center][0], py = p2[center][1];
+        for (const a of S){
+          const vx = p2[a][0]-px, vy = p2[a][1]-py;
+          p2[a] = [px + ca*vx - sa*vy, py + sa*vx + ca*vy];
+        }
+        cands.push({ b: _prpSetXY(blk, p2), pivot: piv, others });
+      }
   }
   /* 追加多环系联合候选(翻面 bitmask × 全体外推), 修"过近原子分属两个环系"的历史缺陷。 */
   try { for (const g of _prpGlobalCandidates(blk, xy, bonds, adj, sysList, med)) cands.push(g); } catch(e){}
@@ -1433,6 +1459,46 @@ function _prpFixCrowding(blk){
   try { for (const g of _prpJointRotateCandidates(blk, xy, bonds, adj, sysList, med)) cands.push(g); } catch(e){}
   /* 极端分子: 只旋转/外推冲突涉及的那两个环系, 6 个环系也不会组合爆炸。 */
   try { for (const g of _prpConflictRotateCandidates(blk, xy, bonds, adj, sysList, med)) cands.push(g); } catch(e){}
+  /* ★ 2026-12-04 冲突键切分旋转: 交叉的那根键如果落在"链+环"取代基的**系链**上
+   *   (如苄酯 P-O-CH2-Ph 的 O-CH2), 它既不在任何单点挂环体系里, 也不是端基 ——
+   *   上面所有环系旋转都推不动它。CC-CN3BPj3tP 的 N8-C9 × O25-C26 就卡在这,
+   *   单环系任意角度+外推穷举全部无解。
+   *   做法: 沿该键把分子切成两半, 取较小的一半(通常就是那个取代基)绕键端旋转 ——
+   *   键本身长度不变, 只把挡住的那部分整体转开。每个交叉键 144 档(72 角 × 2 端)。 */
+  if (c0 > 0){
+    const sideOf = (u, v) => {
+      const seen = new Set([u]), st = [v];
+      seen.add(v);
+      while (st.length){
+        const x = st.pop();
+        for (const y of adj[x]) if (!seen.has(y)){ seen.add(y); st.push(y); }
+      }
+      seen.delete(u);
+      return seen;
+    };
+    for (let i = 0; i < bonds.length; i++) for (let j = i+1; j < bonds.length; j++){
+      const [a, b] = bonds[i], [e, f] = bonds[j];
+      if (a === e || a === f || b === e || b === f) continue;
+      if (!_prpSegX(xy[a], xy[b], xy[e], xy[f])) continue;
+      for (const [u, v] of [[a, b], [e, f]]){
+        const part = sideOf(u, v);
+        if (!part.size || part.size > nA - part.size) continue;   // 只转小的一半
+        /* 全圆 5° 扫描: CC-CN3BPj3tP 的正解恰好是 −130°, 15° 网格只取到 −135/−120,
+         *   两者都把 nb 压到 0.60(过不了"不劣化 0.08"这一关), 于是全被淘汰。
+         *   每个交叉键 72 档 × 2 端, 相对已有的 3790 条候选只是零头。 */
+        for (let deg = -180; deg < 180; deg += 5){
+          const p2 = xy.map(p => [p[0], p[1]]);
+          const th = deg * Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+          const px = p2[u][0], py = p2[u][1];
+          for (const x of part){
+            const vx = p2[x][0]-px, vy = p2[x][1]-py;
+            p2[x] = [px + ca*vx - sa*vy, py + sa*vx + ca*vy];
+          }
+          cands.push({ b: _prpSetXY(blk, p2), pivot: u, others: [] });
+        }
+      }
+    }
+  }
   const keep = [];
   const nearCase = (c0 === 0 && nb0 < NEAR);          // 纯"原子过近"(无交叉)的分子
   for (const { b: cand, pivot, others } of cands){
@@ -1446,9 +1512,12 @@ function _prpFixCrowding(blk){
       if (cb > 0) continue;
       if (qnb < NEAR || qnb < nb0 + 0.05) continue;
     } else {
-      /* 交叉分子: 必须严格减少交叉, 且 nb 不劣化(硬线 0.40 = 上线闸门线)。 */
+      /* 交叉分子: 必须严格减少交叉, 且 nb 不劣化(硬线 0.40 = 上线闸门线)。
+       * ★ 2026-12-04 原为 `qnb < nb0 - 1e-6` 一律拒绝, 太死: 把交叉转开时相邻基团靠近
+       *   0.01 就整条候选作废, 于是"交叉换微幅靠近"永远换不成。放开到最多 0.08 的劣化,
+       *   硬线仍是闸门的 0.40。 */
       if (cb >= c0) continue;
-      if (qnb < 0.40 || qnb < nb0 - 1e-6) continue;
+      if (qnb < 0.40 || qnb < nb0 - 0.08) continue;
     }
     /* 外推的硬上限: 系链键拉到 >2.6 倍中位就是"游丝", 图上比原来的缺陷还难看。 */
     const cds = bonds.map(([a, c]) => Math.hypot(qxy[a][0]-qxy[c][0], qxy[a][1]-qxy[c][1]));
@@ -1457,6 +1526,11 @@ function _prpFixCrowding(blk){
      *   2026-11-26 踩过: 写错后长键上限形同虚设, 3.2 倍"游丝键"被当合格坐标选中, GATE FAIL。 */
     const bmax = Math.max(...cds) / cmed;
     if (bmax > 2.59) continue;
+    /* 同样不许把键压短(2026-12-04): 外推/翻面的位移只沿系链方向加长, 但翻面后相邻环系
+     *   互相挤压会把某根键压到 0.6 倍 —— CC-JEHo8e40A 就是这样从 bmin=1.000 掉到 0.602 的。
+     *   闸门 FAIL 线是 0.70, 这里提前拦掉。 */
+    const bmin = Math.min(...cds) / cmed;
+    if (bmin < 0.70) continue;
     let sc; try { sc = _prpScoreBlk(cand); } catch(e){ continue; }
     if (!(sc <= 600)) continue;                        // 极端扭曲(系链被拉爆)宁可不选
     /* 键角偏差: 所有悬挂环系支点处三个键与 120° 的差之和。用户明确要求"角度弄成120度"。 */
@@ -1564,6 +1638,17 @@ function _prpFixLabelGap(blk){
     }).slice(0,4);
   for (const i of focus) for (const j of others) for (const c1 of centers) for (const c2 of centers) for (const d1 of angles) for (const d2 of angles)
     ops.push([sysOpt(i,c1,d1), sysOpt(j,c2,d2)]);
+  /* ★★ 2026-12-04 焦点环系内部配对: 冲突原子(如酯羰基 O)不在任何环系里时 focus 会覆盖全部
+   *   环系, 上面那条 `focus × others` 因为 others 为空而一条都不生成 —— 双环系分子由此白白
+   *   浪费整个组合空间。实测 CC-cdCPXpuJx 正解是 sys1@ipso −10° + sys0@ipso −60°, 被这条漏洞
+   *   吃掉后只能回退原坐标(净空 0.09, 闸门判死)。
+   *   ★ 只在 others 为空时补 —— 否则含 6 个 CF3 的拥挤分子会多出上万条候选, 单张渲染从
+   *   0.15 s 涨到 1.2 s, 卡片首屏直接卡住(实测分片 100)。others 非空时上面那条已经覆盖。 */
+  const fArr = [...focus];
+  if (!others.length && fArr.length >= 2)
+    for (let x = 0; x < fArr.length; x++) for (let y = x+1; y < fArr.length; y++)
+      for (const c1 of centers) for (const c2 of centers) for (const d1 of angles) for (const d2 of angles)
+        ops.push([sysOpt(fArr[x],c1,d1), sysOpt(fArr[y],c2,d2)]);
   /* 旋转 + 沿挂键外推: 纯旋转对某些对称取代基无解, 小幅外推能把整个基团挪离键线。 */
   for (const d of infos){
     const ux = xy[d.ipso][0]-xy[d.piv][0], uy = xy[d.ipso][1]-xy[d.piv][1];
@@ -1672,36 +1757,67 @@ function _prpFixLabelGap(blk){
     for (const deg of angles) ops.push([{ atoms: new Set([i]), center: adj[i][0], deg }]);
   }
   if (!ops.length) return blk;
-  let best = null, bestKey = null;
-  const dbg = globalThis.__PRP_DBG ? { ops: ops.length, maxGap: 0, gap: 0, cross: 0, nb: 0, ratio: 0, ring: 0, score: 0 } : null;
-  for (const op of ops){
+  /* ★★ 2026-12-04 两档兜底(修「整池丢弃退回原坐标」): 极端拥挤分子(1,4-DHP 母核 +
+   *   3 个悬挂苯环 + 2 个羧基, 其中一环带邻位 CF3/卤素) 全局最优净空只有 0.55~0.68,
+   *   旧版一旦够不到 0.68 就把整个候选池丢掉、原样返回初始坐标(实测 0.31, 闸门 0.50 判死)。
+   *   现在先把全部候选的净空算一遍取极大值: 够 0.68 就仍按 0.68 选(行为与旧版逐字等价),
+   *   够不到就降到 0.55 选 —— 只影响「原本一条都没修成」的分子, 已修到 ≥0.68 的一律不动。
+   *   净空计算最贵(候选 3000+), 故缓存进 gaps[], 避免二档重算。 */
+  const gaps = new Array(ops.length);
+  let maxG = 0;
+  for (let oi = 0; oi < ops.length; oi++){
     const q = xy.map(p => [p[0], p[1]]);
-    for (const { atoms, center, deg, shift } of op) rot(q, atoms, center, deg, shift);
+    for (const { atoms, center, deg, shift } of ops[oi]) rot(q, atoms, center, deg, shift);
     /* ★ 先在坐标层做净空预筛: 绝大多数候选一眼不合格, 不必构造/解析 molblock。
      *   2026-11-28 实测不预筛时每张缺陷分子要多花近 1 秒, 会拖慢卡片首屏。 */
     const g = _prpLabelGapInfo(P, q, med, adj, bonds).gap;
-    if (dbg && g > dbg.maxGap) dbg.maxGap = +g.toFixed(3);
-    const stretchOnly = op.every(o => !o.deg);
-    if (g < (stretchOnly ? 0.55 : LABEL_GAP_MIN)) continue;
-    if (dbg) dbg.gap++;
-    if (_prpCrossCount(q, bonds) > 0) continue;
-    if (dbg) dbg.cross++;
-    if (_prpMinNB(q, bonds, nA) < 0.40) continue;
-    if (dbg) dbg.nb++;
-    const cand = _prpSetXY(blk, q);
-    const ratios = _prpBondRatios(cand);
-    if (ratios.max > 2.59 || ratios.min < 0.70) continue;
-    if (dbg) dbg.ratio++;
-    if (_prpRingAngOf(cand) > 8.0) continue;
-    if (dbg) dbg.ring++;
-    let sc; try { sc = _prpScoreBlk(cand); } catch(e){ continue; }
-    if (!(sc <= 600)) continue;
-    if (dbg) dbg.score++;
-    const ang = _prpCrowdAng(q, adj, sysList);
-    const [coreRank, ringShift] = shapeOf(q);
-    const axis = axisOf(q);
-    /* 字典序(2026-11-28 用户定则): 主体环原位 → 挂键轴向端正 → 纯拉长键优先
-     *   → 全体环位移 → 总分 → 支点角 → 净空 → 最长键。
+    gaps[oi] = g;
+    if (g > maxG) maxG = g;
+  }
+  const floorMain0 = maxG >= LABEL_GAP_MIN ? LABEL_GAP_MIN : 0.55;
+  /* ★★ 2026-12-04 逐级放宽: 旧版只有一个下限, 候选若全部倒在"交叉/过近/键长比/环角/总分"
+   *   上就一条都留不下, 直接回退原坐标(净空 0.09, 闸门判死)。实测 CC-cdCPXpuJx 的全局最优
+   *   零交叉解净空 0.525, 只差 0.025 被 0.55 挡死; CC-4qQIDzT8i 更是净空能到 0.859, 但那 7 条
+   *   全带交叉 —— 一个固定下限对这两类分子都无解。而闸门硬线是 0.50。
+   *   这里改成阶梯 [0.68 → 0.55 → 0.52 → 0.50], 高门槛先跑, 一个都没活下来才降一档;
+   *   第一档找到解就 break, 与旧版逐字等价, 只有「旧版一条都没修成」的分子才会用到低档。
+   * ★ 末尾再垫一档「尽力而为」: 下限 = 原净空 + 0.02。多氟 1,4-DHP 那种立体上就摆不开的分子
+   *   (CC-Nd3HmXnUM 全局最优只有 0.498), 至少把 0.09 级灾难换成一等等的最优解;
+   *   +0.02 的门槛保证「没改善就绝不改坐标」, 不会为了零点几分的净空把环白转一遍。 */
+  const tiers = [LABEL_GAP_MIN, 0.55, 0.52, 0.50].filter(f => maxG >= f);
+  const bestEffort = +(info.gap + 0.02).toFixed(3);
+  if (bestEffort < 0.50 && maxG >= bestEffort) tiers.push(bestEffort);
+  let best = null, bestKey = null, floorMain = floorMain0;
+  const dbg = globalThis.__PRP_DBG ? { ops: ops.length, maxGap: +maxG.toFixed(3), floor: floorMain0, gap: 0, cross: 0, nb: 0, ratio: 0, ring: 0, score: 0, tiers: [] } : null;
+  for (const floor of tiers){
+    floorMain = floor;
+    if (dbg) dbg.tiers.push({ floor, gap: 0, cross: 0, nb: 0, ratio: 0, ring: 0, score: 0 });
+    const t = dbg ? dbg.tiers[dbg.tiers.length-1] : null;
+    for (let oi = 0; oi < ops.length; oi++){
+      const op = ops[oi], g = gaps[oi];
+      const stretchOnly = op.every(o => !o.deg);
+      if (g < (stretchOnly ? Math.min(0.55, floor) : floor)) continue;
+      if (dbg){ dbg.gap++; t.gap++; }
+      const q = xy.map(p => [p[0], p[1]]);
+      for (const { atoms, center, deg, shift } of op) rot(q, atoms, center, deg, shift);
+      if (_prpCrossCount(q, bonds) > 0) continue;
+      if (dbg){ dbg.cross++; t.cross++; }
+      if (_prpMinNB(q, bonds, nA) < 0.40) continue;
+      if (dbg){ dbg.nb++; t.nb++; }
+      const cand = _prpSetXY(blk, q);
+      const ratios = _prpBondRatios(cand);
+      if (ratios.max > 2.59 || ratios.min < 0.70) continue;
+      if (dbg){ dbg.ratio++; t.ratio++; }
+      if (_prpRingAngOf(cand) > 8.0) continue;
+      if (dbg){ dbg.ring++; t.ring++; }
+      let sc; try { sc = _prpScoreBlk(cand); } catch(e){ continue; }
+      if (!(sc <= 600)) continue;
+      if (dbg){ dbg.score++; t.score++; }
+      const ang = _prpCrowdAng(q, adj, sysList);
+      const [coreRank, ringShift] = shapeOf(q);
+      const axis = axisOf(q);
+      /* 字典序(2026-11-28 用户定则): 主体环原位 → 挂键轴向端正 → 纯拉长键优先
+       *   → 全体环位移 → 总分 → 支点角 → 净空 → 最长键。
      * 「先端正、拥挤再拉长键」优先于零点几分的总分差。 */
     const key = [coreRank, axis, stretchOnly ? 0 : 1, ringShift, sc, ang, -g, ratios.max];
     const tol = [0, 2, 0, 0.02, 1e-6, 1e-6, 1e-6, 1e-6];
@@ -1711,17 +1827,23 @@ function _prpFixLabelGap(blk){
       if (key[k] > bestKey[k] + tol[k]) break;
     }
     if (take){ best = cand; bestKey = key; }
+    }
+    /* 净空没变好就别动坐标(2026-12-04): 旧版只要候选过门线就换, 会出现「原 0.60 → 换成 0.56」
+     *   这种纯劣化 —— 净空更差、环还白转了一圈。要求严格变好才收, 否则降档继续找。 */
+    if (best && -bestKey[6] <= info.gap + 1e-9){ best = null; bestKey = null; }
+    if (best) break;   /* 本档已找到合格解, 不再降档 */
   }
   globalThis.__PRP_LAST_FIXINFO = {
     gap: +info.gap.toFixed(3), fixed: !!best,
     after: best ? +(-bestKey[6]).toFixed(3) : +info.gap.toFixed(3),
+    floor: floorMain,
     coreRank: best ? bestKey[0] : null,
     axis: best ? bestKey[1] : null,
     stretchOnly: best ? bestKey[2] === 0 : null
   };
   if (dbg)
-    console.log('[prp] label gap', info.gap.toFixed(3), '->', best ? (-bestKey[4]).toFixed(3) : 'NO FIX',
-      '| key', best && bestKey, '| 候选', JSON.stringify(dbg));
+    console.log('[prp] label gap', info.gap.toFixed(3), '->', best ? (-bestKey[6]).toFixed(3) : 'NO FIX',
+      '| floor', floorMain, '| key', best && bestKey, '| 候选', JSON.stringify(dbg));
   return best || blk;
 }
 
@@ -2022,15 +2144,26 @@ function molToSVG(smiles, _w, _h){
       }
       /* ★ 短键兜底(2026-11-26): 若选中坐标有 <0.70 的短键(coordgen 对 N-芳基系链键天生画短,
        *   relax 又因防挤压修不动), 改用短键 ratios 最好的那套坐标 —— depictor 键长完美,
-       *   其交叉/过近交给下面的 _prpFixCrowding 翻面+外推兜底。A/E 一套管键长、一套管间距。 */
+       *   其交叉/过近交给下面的 _prpFixCrowding 翻面+外推兜底。A/E 一套管键长、一套管间距。
+       * ★ 长键同理(2026-12-04): coordgen 把 1-蒽基系链画成 2.84 倍中位的游丝(CC-EGwkeqREC),
+       *   _prpPickBlk 因它零交叉仍选 E, 闸门按 >2.6 判 FAIL。这里把 >2.59 也纳入兜底触发,
+       *   让 depictor 那套(键长完美, 仅 1 处交叉)顶上来, 交叉仍交给 _prpFixCrowding 处理。 */
       const shortBond = blk && _prpHasShortBond(blk, 0.70);
+      const longBond = blk && _prpHasLongBond(blk, 2.59);
       const badAngle = blk && _prpRingAngOf(blk) > 8.0;
-      if (shortBond || badAngle){
+      if (shortBond || longBond || badAngle){
         const candBlks = [blkA, blkE, blk].filter(Boolean);
+        /* 试过按「缺陷件数」择优(交叉 400 / 键长 200 计权), 实测更差: coordgen 那套的短键
+         *   外推拉不回来(CC-JEHo8e40A 0.53、CC-cdCPXpuJx 0.49), 反而把已修好的净空打回。
+         *   故仍按 短键/长键 优先、环角次之。 */
         const qual = (b) => {
           const r = _prpBondRatios(b), ang = _prpRingAngOf(b);
-          // 短键是硬伤(缺一整截); 环角次之。合格线 bmin>=0.70 且 ang<=8
-          return (r.min >= 0.70 ? 1 : 0) * 1000 - (r.min < 0.70 ? r.min*100 : 0) - ang;
+          // 短键/长键是硬伤(缺一整截 / 游丝); 环角次之。合格线 0.70<=bmin 且 bmax<=2.59 且 ang<=8
+          const shortOK = r.min >= 0.70, longOK = r.max <= 2.59;
+          return (shortOK && longOK ? 1 : 0) * 1000
+            - (shortOK ? 0 : r.min*100)
+            - (longOK ? 0 : r.max*100)
+            - ang;
         };
         let bestB = blk, bestQ = qual(blk);
         for (const cb2 of candBlks){
