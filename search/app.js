@@ -2259,7 +2259,11 @@ async function load(){
   const sel = document.getElementById('catFilter');
   if (sel){
     sel.innerHTML = '<option value="">全部分类</option>';
-    const def = CATMAP ? CATMAP.default : '';
+    // 下拉必须反映实际加载的默认库: CATMAP.default 可能为空(历史遗留),
+    // 此时 load() 用的是 LIBRARY_ORDER[0]。若这里取 '' 会停在"全部分类",
+    // 搜索时 cat='' 不过滤, 已加载分片的全部记录会被误当成当前库结果。
+    const def = (CATMAP && CATMAP.default && CATMAP.byCategory[CATMAP.default])
+      ? CATMAP.default : LIBRARY_ORDER[0];
     cats.forEach(c => {
       const o = document.createElement('option');
       o.value = c; o.textContent = `${c} (${(counts[c]||0).toLocaleString()})`;
