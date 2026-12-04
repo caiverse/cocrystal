@@ -4,7 +4,7 @@
  * 缓存名带 CACHE_VER: 站点结构升级时改这个数字即可整体失效旧缓存。
  */
 'use strict';
-const CACHE_VER = 8;   // 2026-12-05: 渲染器加多引擎种子兜底/5°细扫/找环缓存, app.js 变了必须失效旧缓存
+const CACHE_VER = 9;   // 2026-12-05: 扫角加阈值早退/复用 molblock 解析, app.js 变了必须失效旧缓存
 const CACHE_NAME = 'cocrystal-shards-v' + CACHE_VER;
 const DATA_RE = /\/data\/(products\.\d+\.json|fp\.\d+\.bin)$/;
 

@@ -308,11 +308,14 @@ function _prpScoreBlk(blk){
 /* 带字母标签的原子(O/N/S/卤素…)到**非键合键线段**的最近净空(单位: 中位键长)。
  * 与 _prpScoreBlk 的 labelPen 同一口径, 但只取最差的一处并额外带回原子/键编号,
  * 供 _prpFixLabelGap 定向生成候选、供上线闸门量化"标签压线"这种常规指标抓不到的硬伤。 */
-function _prpLabelGapInfo(P, xy, med, adj, bl){
+function _prpLabelGapInfo(P, xy, med, adj, bl, floor){
   const bonded = new Set();
   adj.forEach((lst,i) => { for (const j of lst) bonded.add(i<j ? i+'-'+j : j+'-'+i); });
   const worst = { gap: 1e9, atom: -1, sym: '', bond: null };
   if (!(med > 0.2)) return worst;
+  /* floor: 扫角时只问"能不能超过当前最好值", 一旦踩到 floor 以下就没有比较意义了, 立刻返回。
+   *   返回值此时是"<= floor", 调用方只用它做 > 比较, 语义不变。 */
+  const fl = (typeof floor === 'number') ? floor : -1;
   for (let i = 0; i < P.nAtoms; i++){
     const s = ((P.atomLines[i]||'').trim().split(/\s+/)[3] || '');
     if (s === 'C' || s === 'H' || !s) continue;
@@ -320,7 +323,10 @@ function _prpLabelGapInfo(P, xy, med, adj, bl){
       if (a === i || b === i) continue;
       if (bonded.has(i+'-'+a) || bonded.has(i+'-'+b)) continue;
       const gap = _prpPtSegDist(xy[i], xy[a], xy[b]) / med;
-      if (gap < worst.gap){ worst.gap = gap; worst.atom = i; worst.sym = s; worst.bond = [a, b]; }
+      if (gap < worst.gap){
+        worst.gap = gap; worst.atom = i; worst.sym = s; worst.bond = [a, b];
+        if (fl >= 0 && worst.gap <= fl) return worst;
+      }
     }
   }
   return worst;
@@ -1061,16 +1067,19 @@ function _prpSetXY(blk, xy){
 /* 单点悬挂在母核上的"环系"(稠环算一个整体, 萘基/喹啉基)。返回 [{S:可动原子, ipso, ring}]。
  * 判据: 拿掉该环系后环外分成多块, 且只有一根外键通向最大那块(母核)。
  * ★ 必须按环系而非单环判: 萘基两环彼此稠合, 单环拿掉后环外只剩一块, 会全被误排除。 */
-function _prpMinNB(xy, bonds, nA){
+function _prpMinNB(xy, bonds, nA, thr){
   const bonded = new Set();
   for (const [a, b] of bonds){ bonded.add(a+'-'+b); bonded.add(b+'-'+a); }
   const ds = bonds.map(([a, b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
   const med = ds.slice().sort((p, q) => p-q)[(ds.length/2)|0] || 1;
   let m = 9;
+  /* thr: 只关心"有没有低于这个线"时传进来, 一旦踩线立刻返回 —— 扫角每次要算几百个候选,
+   *   绝大多数不合格, 早退能省掉大半个 O(nA²)。返回值的语义变成"<= thr", 调用方只做阈值比较。 */
+  const th = (typeof thr === 'number') ? thr : -1;
   for (let i = 0; i < nA; i++) for (let j = i+1; j < nA; j++){
     if (bonded.has(i+'-'+j)) continue;
     const d = Math.hypot(xy[i][0]-xy[j][0], xy[i][1]-xy[j][1]) / med;
-    if (d < m) m = d;
+    if (d < m){ m = d; if (th >= 0 && m <= th) return m; }
   }
   return m;
 }
@@ -2153,21 +2162,32 @@ function _prpSweepRotatable(blk, floor, step){
           q[x] = [px + ca*vx - sa*vy, py + sa*vx + ca*vy];
         }
         const cq = _prpCrossCount(q, bonds);
-        const nbq = _prpMinNB(q, bonds, nA);
+        if (cq > bestCross) continue;                          // 交叉更多, 直接放弃
         /* 原子间距守卫: 起点已经低于闸门线(0.40)时, "不许劣化"会把**所有**候选都筛掉 ——
          *   转角搜索直接变成空转(分片 89 CC-wKR7rvAm4 就是这么卡住的: nb0=0.269, 一次都没被接受)。
          *   故低于线时改为"必须真的抬高", 达到线时仍用"不许劣化"。 */
-        if (nbq < 0.40){ if (nbq <= nb0 + 1e-9) continue; }
-        else if (nbq < nb0 - 0.02) continue;
+        const nbThr = (nb0 < 0.40) ? nb0 : Math.max(0.40, nb0 - 0.02);
+        const nbq = _prpMinNB(q, bonds, nA, nbThr - 1e-9);     // 带阈值: 踩线即返回, 省掉大半个 O(nA²)
+        if (nb0 < 0.40){ if (nbq <= nb0 + 1e-9) continue; }
+        else if (nbq < nb0 - 0.02 || nbq < 0.40) continue;
+        /* 净空放在"构建候选块 / 量键长 / 量环角"**之前**算 —— 它带阈值早退, 大多数候选死在这一步,
+         *   而 _prpSetXY/_prpBondRatios/_prpRingAngOf 都是要真花钱的。
+         *   ★ 顺手修掉这里原来每转一个角度就把整份 molblock 重新 _prpParseV2000 一遍的浪费:
+         *     坐标变了但原子行/键行没变, 直接用外层那个 P。 */
+        let gGap;
+        if (cq === bestCross){
+          const g = _prpLabelGapInfo(P, q, med, adj, bonds, bestGap + 1e-6);
+          if (!(g.gap > bestGap + 1e-6)) continue;
+          gGap = g.gap;
+        } else {
+          gGap = _prpLabelGapInfo(P, q, med, adj, bonds).gap;   // 交叉更少, 必须拿到真值
+        }
         const cand = _prpSetXY(blk, q);
         const rr = _prpBondRatios(cand);
         if (rr.min < 0.70 || rr.max > 2.59) continue;
         if (_prpRingAngOf(cand) > 8.0) continue;
-        const g = _prpLabelGapInfo(_prpParseV2000(cand), q, med, adj, bonds);
         /* 目标: 先消交叉(交叉多的不要), 交叉一样才比净空 */
-        if (cq < bestCross || (cq === bestCross && g.gap > bestGap + 1e-6)){
-          bestCross = cq; bestGap = g.gap; bestBlk = cand;
-        }
+        bestCross = cq; bestGap = gGap; bestBlk = cand;
       }
     }
   }
