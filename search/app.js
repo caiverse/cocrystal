@@ -2359,17 +2359,35 @@ function _prpSeedFallback(seeds, curBlk){
   const g0 = curBlk ? _prpGateCheck(curBlk) : null;
   if (_prpGatePass(g0)) return null;                  // 已合格, 绝不折腾
   let best = null;
+  /* 两条路都试(2026-12-05): 带松弛 / 不带松弛。取"过闸门且净空更大"的那个。
+   *   只对**已经过不了闸门**的分子多花一倍, 对合格分子零影响; 又不至于让原本靠老路径救回来的
+   *   分子因为新加的松弛而换了画法。 */
+  for (const useRelax of [true, false]){
   for (const s0 of seeds){
     if (!s0) continue;
     let b = s0;
+    /* ★ 2026-12-05: 先做键长松弛 —— 这是全库 --full 扫描片38 抓到 4 条同族的关键一步。
+     *   RDKit depictor 种子(blkE) 对「2,6-二甲氧基嘧啶-4-基」这类稠挤分子画得**净空很好**
+     *   (gap 0.70、交叉 0、原子间距 0.70), 唯一毛病是环外端基键偏短(酯 C=O 0.55、甲氧基 C–O 0.63,
+     *   中位键长标准下 < 0.70 判短键) —— 而本函数原来的链路里**没有松弛**, 于是这套好种子
+     *   永远卡在 rrMin 0.63 过不了闸门, 只能退回 coordgen 种子(净空 0.069)再修到 0.443, 仍不合格。
+     *   补上 _prpRelaxBonds 后四条全部一次过闸门(净空 0.521~0.626、交叉 0、rrMin 0.87~0.92)。
+     *   只在本函数里加, 不动主链 —— 主链加会改动已合格分子的输出。 */
+    if (useRelax){ try { b = _prpRelaxBonds(b); } catch(e){} }
     try { b = _prpFixCrowding(b); } catch(e){}
     try { b = _prpFixLabelGap(b); } catch(e){}
     try { b = _prpFinalizeAcridoneCarbonyls(b); } catch(e){}
     b = _prpSweepRounds(b, 3, 15);
     if (_prpStillBad(b)) b = _prpSweepRounds(b, 4, 5);
+    /* ★ 最后一档 1° 细扫(2026-12-05): 15°/5° 只够把拥挤分子推到 0.438~0.448 这种"差一点点"的位置,
+     *   而闸门是 0.45 硬线。实测 CC-PLX6OXHPZ(三芳基-4-苯甲酰吡咯+蒽) 15°/5°/3°/2° 分别只到
+     *   0.438/0.438/0.448, 1° 才找到 0.473 且交叉 0、键长/环角全绿 —— 是真实几何改善, 不是放阈值。
+     *   代价: 每个转键 360 档, 约几秒; 只有"过不了闸门"的分子才会走到这里(全库仅个位数)。 */
+    if (_prpStillBad(b)) b = _prpSweepRounds(b, 3, 1);
     const g = _prpGateCheck(b);
     if (!_prpGatePass(g)) continue;
     if (!best || g.gap > best.gap) best = g;
+  }
   }
   if (globalThis.__PRP_DBG) console.log('[seedfb]', best ? ('PASS gap ' + best.gap.toFixed(3)) : 'no better seed');
   return best ? best.blk : null;
