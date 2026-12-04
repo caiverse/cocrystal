@@ -469,7 +469,21 @@ function _prpClearBondStereo(blk){
   return L.join('\n');
 }
 function _prpBuildAdj(bl,n){ const a=Array.from({length:n},()=>[]); for(const b of bl){const m=b.match(/^\s*(\d+)\s+(\d+)\s+(\d+)/); if(!m)continue; const x=+m[1]-1,y=+m[2]-1; a[x].push(y); a[y].push(x);} return a; }
-function _prpFindRings(adj,n,t){ const rings=[]; for(let s=0;s<n;s++){ const path=[s],ip=new Set([s]); (function dfs(v){ if(path.length===t){ if(adj[v].includes(s)) rings.push([...path]); return;} for(const nb of adj[v]){ if(nb===s||ip.has(nb))continue; ip.add(nb); path.push(nb); dfs(nb); path.pop(); ip.delete(nb);} })(s);} const u=[],seen=new Set(); for(const r of rings){const k=[...r].sort((a,b)=>a-b).join(','); if(!seen.has(k)){seen.add(k);u.push(r);}} return u; }
+/* 环查找只取决于键连接、与坐标无关; 而 _prpScoreBlk / _prpFixCrowding 会拿同一套键对成百上千个
+ * 候选坐标反复打分, 每次重跑 DFS 找环纯属浪费(CPU profile 实测 dfs 占 23.9%, 第一大热点)。
+ * 按「原子数 + 环大小 + 邻接表」做小容量缓存。返回的数组只读, 调用方不得改写。 */
+const _PRP_RING_CACHE = new Map();
+function _prpFindRings(adj,n,t){
+  /* 键用整数 FNV 哈希(拼接字符串要建 55 个子串, 而这个函数每分子被调 2500 次) */
+  let h = (2166136261 ^ n) >>> 0;
+  for (let i = 0; i < n; i++){
+    h = Math.imul(h ^ adj[i].length, 16777619) >>> 0;
+    for (let k = 0; k < adj[i].length; k++) h = Math.imul(h ^ adj[i][k], 16777619) >>> 0;
+  }
+  h = Math.imul(h ^ (t * 2654435761), 16777619) >>> 0;
+  const hit = _PRP_RING_CACHE.get(h);
+  if (hit) return hit;
+  const rings=[]; for(let s=0;s<n;s++){ const path=[s],ip=new Set([s]); (function dfs(v){ if(path.length===t){ if(adj[v].includes(s)) rings.push([...path]); return;} for(const nb of adj[v]){ if(nb===s||ip.has(nb))continue; ip.add(nb); path.push(nb); dfs(nb); path.pop(); ip.delete(nb);} })(s);} const u=[],seen=new Set(); for(const r of rings){const k=[...r].sort((a,b)=>a-b).join(','); if(!seen.has(k)){seen.add(k);u.push(r);}} if(_PRP_RING_CACHE.size > 24) _PRP_RING_CACHE.clear(); _PRP_RING_CACHE.set(h, u); return u; }
 function _prpGetPaths(svg){ const re=/<path\b([^>]*)\/?>/g; const res=[]; let m; while((m=re.exec(svg))){ const tag=m[0]; const cls=(tag.match(/class='([^']*)'/)||[])[1]||''; const d=(tag.match(/d='([^']*)'/)||[])[1]||''; res.push({tag,cls,d}); } return res; }
 function _prpAtomsInClass(cls){ const s=new Set(); let m; const re=/atom-(\d+)/g; while((m=re.exec(cls))) s.add(+m[1]); return s; }
 function _prpBondEndpoints(d){ const e=[]; let m; const re=/(-?\d+\.?\d*)[,\s]+(-?\d+\.?\d*)/g; while((m=re.exec(d))) e.push([parseFloat(m[1]),parseFloat(m[2])]); return e; }
@@ -1847,6 +1861,524 @@ function _prpFixLabelGap(blk){
   return best || blk;
 }
 
+/* ── CF3 缩写兜底(2026-12-04) ─────────────────────────────────────────────
+ * 起因: 分片 100 的多氟 1,4-DHP 库 —— N-(2-硝基苯基)-2,6-双(三氟甲基)-4-芳基-
+ *   1,4-二氢吡啶-3,5-双(三氟乙酰), 45 个原子里 19 个是带字母的杂原子(O/F/N)。
+ *   240×190 的卡片上无论怎么翻环、外推、切键旋转都摆不开: 1797 个候选坐标的
+ *   全局最优净空只有 0.03(渲染器目标 0.68, 闸门线 0.45), 还带 3 处键线交叉。
+ *   这不是"再调调参就能救"的问题, 是 19 个字挤一屏的固有密度。
+ * 结论: 这类分子在化学上本来就该写成 CF3 缩写(ChemDraw / CAS / 期刊一律如此),
+ *   缩写不是省略结构, 而是标准画法。做法:
+ *     ① 找「C 连 3 个端基 F」的基团(该判据自动排除环内碳: 环碳必有 ≥2 个非 F 邻居);
+ *     ② 删掉 3 个 F 和 3 根 C–F 键, 保留碳作锚点, 其余键的键级/立体列逐字保留;
+ *     ③ 属性行(M CHG / M RAD / M ISO)按新原子号重排 —— 漏掉就会把 [N+](=O)[O-]
+ *        画成中性 N(五价), RDKit 直接解析失败;
+ *     ④ 出图时用 get_svg_with_highlights 的 atomLabels 把锚点画成 "CF3",
+ *        RDKit 自己会把键截短到字形边、并把标签排在原子位置上。
+ * ★ 只在「展开画法净空 < 0.45」时才启用, 其余分子的写法一个像素都不变。
+ *   缩写后原子数骤减, 再跑一遍拥挤/净空修复, 一般能到 0.6~1.4。 */
+function _prpAbbrevCF3(blk){
+  if (!blk) return null;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return null; }
+  const nA = P.nAtoms | 0, nB = P.nBonds | 0;
+  if (!(nA > 4)) return null;
+  const L = blk.split('\n');
+  const sym = [], xy = [];
+  for (let i = 0; i < nA; i++){
+    const t = (L[4+i] || '').trim().split(/\s+/);
+    xy.push([+t[0], +t[1]]); sym.push(t[3] || '');
+  }
+  /* ★ 键表必须带上原始行字符串: _prpBondsOf 会把非法键滤掉, 一旦有滤掉的, 用数组下标去取
+   *   bondLines[k] 就会整体错位 —— 那会把每根键的键级(单/双/三)张冠李戴。 */
+  const bonds = [];
+  for (let k = 0; k < (P.nBonds|0); k++){
+    const s = P.bondLines[k] || '';
+    const m = /^\s*(\d+)\s+(\d+)/.exec(s);
+    if (!m) continue;
+    const a = +m[1]-1, c = +m[2]-1;
+    if (!(a >= 0 && a < nA && c >= 0 && c < nA) || a === c) continue;
+    bonds.push({ a, b: c, raw: s });
+  }
+  const adj = Array.from({length: nA}, () => []);
+  for (const t of bonds){ adj[t.a].push(t.b); adj[t.b].push(t.a); }
+  /* ① 找 CF3 基团 */
+  const groups = [];
+  for (let i = 0; i < nA; i++){
+    if (sym[i] !== 'C') continue;
+    const nb = adj[i];
+    if (nb.length !== 4) continue;
+    const fs = nb.filter(j => sym[j] === 'F');
+    if (fs.length !== 3) continue;
+    if (!fs.every(j => adj[j].length === 1)) continue;   // 三个 F 必须都是端基
+    groups.push({ c: i, fs });
+  }
+  if (!groups.length) return null;
+  /* ② 删原子 + 重编号 */
+  const del = new Set();
+  for (const g of groups) for (const j of g.fs) del.add(j);
+  const map = new Map(), keep = [];
+  for (let i = 0; i < nA; i++){ if (del.has(i)) continue; map.set(i, keep.length); keep.push(i); }
+  const keptBonds = [];
+  for (const t of bonds){
+    if (del.has(t.a) || del.has(t.b)) continue;
+    keptBonds.push(t);
+  }
+  const out = [L[0], L[1], L[2]];
+  out.push(String(keep.length).padStart(3) + String(keptBonds.length).padStart(3) + (L[3] || '').slice(6));
+  for (const i of keep) out.push(L[4+i]);
+  for (const t of keptBonds)
+    out.push(String(map.get(t.a)+1).padStart(3) + String(map.get(t.b)+1).padStart(3) + (t.raw || '').slice(6));
+  /* ③ 属性行重排(只认 CHG/RAD/ISO, 其余原样)。起点必须是"原子块+键块之后", 即 4+nA+nB */
+  for (let i = 4 + nA + nB; i < L.length; i++){
+    const s = L[i] || '';
+    const m = /^M  (CHG|RAD|ISO)\s+(\d+)(.*)$/.exec(s);
+    if (!m){ continue; }
+    const n = +m[2], nums = m[3].trim().split(/\s+/).filter(Boolean);
+    const pairs = [];
+    for (let k = 0; k < n; k++){
+      const a = +nums[k*2], v = +nums[k*2+1];
+      if (!isFinite(a) || !map.has(a-1)) continue;
+      pairs.push([map.get(a-1)+1, v]);
+    }
+    if (!pairs.length) continue;
+    let line = 'M  ' + m[1] + String(pairs.length).padStart(3);
+    for (const [a, v] of pairs) line += String(a).padStart(4) + String(v).padStart(4);
+    out.push(line);
+  }
+  out.push('M  END');
+  /* ④ 标签表(atomLabels 的键是 0 基原子号) */
+  const labels = {};
+  for (const g of groups) labels[map.get(g.c)] = 'CF3';
+  return { blk: out.join('\n'), labels, n: groups.length };
+}
+/* 缩写标签的**字形盒**度量(RDKit 的 atomLabels 一律水平居中排布):
+ *   实测墨迹尺寸 单字符 0.255~0.275 宽 × 0.425~0.465 高(×中位键长),
+ *   "CF3" 三字符 ≈ 0.70~0.78 宽 → 半宽 0.40、半高 0.24; 单字半边 0.15。
+ * 返回最差裕量(≥0 表示不压): 盒与「非键合键线段」相交记负值, 盒与「别的原子标签」相撞也记负值。
+ * ★ 为什么要单独量: _prpLabelGapInfo 只看「原子中心 → 键线段」, 对单字符够用,
+ *   但 "CF3" 横向伸出去 0.87 —— 实测 CC-a3npqwIMl 缩写后原子净空 0.594 很漂亮,
+ *   字却压到了硝基的 O 上。 */
+function _prpAbbrevBoxMargin(P, xy, med, bonds, labels){
+  const nA = P.nAtoms | 0;
+  /* 实测(RDKit 出图, 密集分子 240×190): 单字符字形 0.255~0.275 宽 × 0.425~0.465 高(×中位键长),
+   *   "CF3" 三字符 ≈ 0.70~0.78 宽 → 半宽 0.40、半高 0.24; 单字半边取 0.15。
+   *   (旧口径 0.58×0.66 / 半边 0.33 是含了 RDKit 标签内边距的框, 比实际墨迹大 1.5 倍, 会把好解判死。) */
+  const HX = 0.40, HY = 0.24, GH = 0.15;
+  let worst = 9;
+  const seg = (p, a, b) => { const vx=b[0]-a[0], vy=b[1]-a[1], wx=p[0]-a[0], wy=p[1]-a[1];
+    const c1=vx*wx+vy*wy; if(c1<=0) return Math.hypot(wx,wy);
+    const c2=vx*vx+vy*vy; if(c2<=c1) return Math.hypot(wx-vx,wy-vy);
+    const t=c1/c2; return Math.hypot(wx-t*vx, wy-t*vy); };
+  const segX = (p1,p2,p3,p4) => { const d=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    const d1=d(p3,p4,p1), d2=d(p3,p4,p2), d3=d(p1,p2,p3), d4=d(p1,p2,p4);
+    return ((d1>0&&d2<0)||(d1<0&&d2>0))&&((d3>0&&d4<0)||(d3<0&&d4>0)); };
+  const inside = (p, cx, cy) => Math.abs(p[0]-cx) < HX*med && Math.abs(p[1]-cy) < HY*med;
+  for (const k of Object.keys(labels)){
+    const i = +k, cx = xy[i][0], cy = xy[i][1];
+    /* ① 盒 vs 非键合键线段: 端点落盒内, 或穿过盒的四条边(等价: 与盒的水平/垂直中线相交需谨慎,
+     *   这里直接做「端点在内」+「与盒四边线段真相交」两种判据) */
+    const c1 = [cx-HX*med, cy-HY*med], c2 = [cx+HX*med, cy-HY*med],
+          c3 = [cx+HX*med, cy+HY*med], c4 = [cx-HX*med, cy+HY*med];
+    for (const [a, b] of bonds){
+      if (a === i || b === i) continue;
+      let m;
+      if (inside(xy[a], cx, cy) || inside(xy[b], cx, cy)) m = -1;
+      else if (segX(xy[a], xy[b], c1, c2) || segX(xy[a], xy[b], c2, c3) ||
+               segX(xy[a], xy[b], c3, c4) || segX(xy[a], xy[b], c4, c1)) m = -1;
+      else {
+        /* 未相交: 取线段中点到盒边的最短距离(近似, 只用于「差一点点」的排序) */
+        const dx = Math.max(Math.abs(xy[a][0]-cx) - HX*med, Math.abs(xy[a][0]-cx) - HX*med);
+        m = Math.min(seg(c1, xy[a], xy[b]), seg(c2, xy[a], xy[b]),
+                     seg(c3, xy[a], xy[b]), seg(c4, xy[a], xy[b])) / med;
+        void dx;
+      }
+      if (m < worst) worst = m;
+    }
+    /* ② 盒 vs 其它原子标签的字形盒(逐轴分离) */
+    for (let j = 0; j < nA; j++){
+      if (j === i) continue;
+      const s = (P.atomLines[j] || '').trim().split(/\s+/)[3] || '';
+      if (s === 'C' || s === 'H' || !s) continue;
+      const ox = Math.abs(xy[j][0]-cx)/med - (HX + GH), oy = Math.abs(xy[j][1]-cy)/med - (HY + GH);
+      const m = Math.max(ox, oy);
+      if (m < worst) worst = m;
+    }
+  }
+  return worst;
+}
+
+/* 缩写标签被挤住时, 沿自身键方向把锚点往外推(端基原子, 推它不动任何其它原子)。
+ * 每步 0.12×中位键长, 最多推到 2.2 倍键长, 一旦字形盒清空就停。 */
+function _prpPushAbbrevLabels(blk, labels){
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0;
+  let xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((p,q)=>p-q)[(ds.length>>1)];
+  if (!(med > 0.2)) return blk;
+  for (const k of Object.keys(labels)){
+    const i = +k;
+    const nb = bonds.filter(([a,b]) => a === i || b === i);
+    if (nb.length !== 1) continue;                 // 只推端基锚点
+    const [a, b] = nb[0], pv = (a === i) ? b : a;
+    const vx = xy[i][0]-xy[pv][0], vy = xy[i][1]-xy[pv][1];
+    const L0 = Math.hypot(vx, vy); if (!(L0 > 1e-6)) continue;
+    const ux = vx/L0, uy = vy/L0;
+    /* 沿途逐档记录: 中途某一步可能"恰好压在"某根键上, 但再走两步就清空了 ——
+     *   所以不能一见交叉就停(实测那样会把 0.429 的解砍回 0.342), 要走到头再挑。 */
+    let pick = null;
+    for (let step = 1; step <= 14; step++){
+      const tx = xy[i][0] + ux*0.12*med, ty = xy[i][1] + uy*0.12*med;
+      if (Math.hypot(tx-xy[pv][0], ty-xy[pv][1]) > 2.2*med) break;
+      xy[i] = [tx, ty];
+      if (_prpCrossCount(xy, bonds) > 0) continue;
+      const margin = _prpAbbrevBoxMargin(P, xy, med, bonds, labels);
+      /* ★ 光"盒清空"不够(2026-12-04 用户: "将键长尽量拉长"): RDKit 会把键截短到字形边,
+       *   锚点只推到刚清空时, 看得见的那截线只有 0.65 倍中位键长, 像断了一截。
+       *   所以要求锚点距吸附原子 ≥1.45×中位(截短半个字 ~0.35 之后可见线 ≈1.1×, 与其余键齐平)。 */
+      const dNow = Math.hypot(tx-xy[pv][0], ty-xy[pv][1]);
+      if (margin >= 0 && dNow >= 1.45*med){ pick = [tx, ty]; break; }
+      if (margin >= 0 && !pick) pick = [tx, ty];    // 兜底: 至少盒是清的, 别因为够不到 1.45 就整条放弃
+    }
+    if (!pick){
+      /* 一路都不清空: 退回原位置, 后面交给验收判死 */
+      xy[i] = [xy[i][0] - ux*0, xy[i][1] - uy*0];
+      continue;
+    }
+    xy[i] = pick;
+    P.atomLines[i] = xy[i][0].toFixed(4).padStart(10) + xy[i][1].toFixed(4).padStart(10)
+                   + (P.atomLines[i] || '').slice(20);
+    blk = _prpSetXY(blk, xy);
+  }
+  return blk;
+}
+
+/* 兜底「只推那个压线的端基标签」: 净空最差的是一个端基杂原子(O/F/N)时, 沿它唯一那根键
+ * 往外挪 —— 端基挪动不牵动任何其它原子, 也不改变任何键角, 是零风险的修法。
+ * 上限 1.9 倍中位键长(再长就成游丝); 沿途逐档走, 只收「零交叉且净空确有改善」的那一档
+ *   (中途某步恰好压在键上很常见, 一见交叉就停会把正解砍掉)。只给缩写兜底链路用。 */
+function _prpPushLabeledOut(blk, floor){
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0;
+  let xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((p,q)=>p-q)[(ds.length>>1)];
+  if (!(med > 0.2)) return blk;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  for (let it = 0; it < 6; it++){
+    const info = _prpLabelGapInfo(P, xy, med, adj, bonds);
+    if (!(info.gap < floor)) break;
+    const i = info.atom;
+    if (i < 0) break;
+    const nb = adj[i];
+    if (!nb || nb.length !== 1) break;                 // 非端基标签推不动, 放弃
+    const pv = nb[0];
+    const vx = xy[i][0]-xy[pv][0], vy = xy[i][1]-xy[pv][1];
+    const L0 = Math.hypot(vx, vy); if (!(L0 > 1e-6)) break;
+    const ux = vx/L0, uy = vy/L0;
+    let bestG = info.gap, pick = null;
+    for (let step = 1; step <= 14; step++){
+      const tx = xy[i][0] + ux*0.07*med, ty = xy[i][1] + uy*0.07*med;
+      if (Math.hypot(tx-xy[pv][0], ty-xy[pv][1]) > 1.9*med) break;
+      xy[i] = [tx, ty];
+      if (_prpCrossCount(xy, bonds) > 0) continue;
+      const g = _prpLabelGapInfo(P, xy, med, adj, bonds).gap;
+      if (g > bestG + 1e-6){ bestG = g; pick = [tx, ty]; }
+    }
+    if (!pick) continue;
+    xy[i] = pick;
+    P.atomLines[i] = xy[i][0].toFixed(4).padStart(10) + xy[i][1].toFixed(4).padStart(10)
+                   + (P.atomLines[i] || '').slice(20);
+    blk = _prpSetXY(blk, xy);
+  }
+  return blk;
+}
+
+/* 缩写块上「可转单键整段扫角」: 净空最差的是羰基 O / 硝基 O 这类**非环端基取代基**时,
+ * 沿它挂靠的那根单键把整段转过去, 比沿键外推有效得多(外推方向往往正对着冲突键)。
+ * 只转小的一半(≤14 个原子), 全圆 15° 步长; 每一项都要 交叉=0 / 原子不贴 / 键长合规 / 净空变好。
+ * ★ 只给缩写兜底链路用 —— 正常分子走 _prpFixCrowding/_prpFixLabelGap, 那里有更细的取舍规则。 */
+function _prpSweepRotatable(blk, floor, step){
+  const STEP = step || 15;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0;
+  const xy0 = _prpXYOf(P); if (!xy0) return blk;
+  const bonds = [], order = [];
+  for (let k = 0; k < (P.nBonds|0); k++){
+    const s = P.bondLines[k] || '';
+    const m = /^\s*(\d+)\s+(\d+)/.exec(s);
+    if (!m) continue;
+    const a = +m[1]-1, c2 = +m[2]-1;
+    if (!(a >= 0 && a < nA && c2 >= 0 && c2 < nA) || a === c2) continue;
+    bonds.push([a, c2]);
+    order.push(parseInt(s.slice(6,9), 10) || 1);
+  }
+  if (!bonds.length) return blk;
+  const adj = Array.from({length: nA}, () => []);
+  for (const [a,b] of bonds){ adj[a].push(b); adj[b].push(a); }
+  const ds = bonds.map(([a,b]) => Math.hypot(xy0[a][0]-xy0[b][0], xy0[a][1]-xy0[b][1]));
+  const med = ds.slice().sort((p,q)=>p-q)[(ds.length>>1)];
+  if (!(med > 0.2)) return blk;
+  const base = _prpLabelGapInfo(P, xy0, med, adj, bonds);
+  const cross0 = _prpCrossCount(xy0, bonds);
+  if (!(base.gap < floor) && cross0 === 0) return blk;   // 净空够且没交叉 -> 不用转
+  /* 原坐标的原子间距基线: 转键只准换净空, 不准把原子挤得更近(否则会出现
+   *   "标签不压线了、两个萘环却叠在一起"的假改善 —— 分片 64 实拍过)。 */
+  const nb0 = _prpMinNB(xy0, bonds, nA);
+  const sideOf = (u, v) => {
+    const seen = new Set([u, v]); const st = [v];
+    while (st.length){ const x = st.pop(); for (const y of adj[x]) if (!seen.has(y)){ seen.add(y); st.push(y); } }
+    seen.delete(u);
+    return seen;
+  };
+  let bestBlk = blk, bestGap = base.gap, bestCross = cross0;
+  let nRot = 0, nTried = 0;
+  for (let k = 0; k < bonds.length; k++){
+    if ((order[k] || 1) !== 1) continue;                    // 只转单键
+    const [a, b] = bonds[k];
+    if (adj[a].length < 2 || adj[b].length < 2) continue;    // 端基键只影响一个原子, 交给外推
+    for (const [u, v] of [[a, b], [b, a]]){
+      const part = sideOf(u, v);
+      if (part.size < 2 || part.size > 14 || part.size > nA - part.size) continue;
+      nRot++;
+      for (let deg = -180; deg < 180; deg += STEP){
+        nTried++;
+        const q = xy0.map(p => [p[0], p[1]]);
+        const th = deg*Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+        const px = q[u][0], py = q[u][1];
+        for (const x of part){
+          const vx = q[x][0]-px, vy = q[x][1]-py;
+          q[x] = [px + ca*vx - sa*vy, py + sa*vx + ca*vy];
+        }
+        const cq = _prpCrossCount(q, bonds);
+        const nbq = _prpMinNB(q, bonds, nA);
+        /* 原子间距守卫: 起点已经低于闸门线(0.40)时, "不许劣化"会把**所有**候选都筛掉 ——
+         *   转角搜索直接变成空转(分片 89 CC-wKR7rvAm4 就是这么卡住的: nb0=0.269, 一次都没被接受)。
+         *   故低于线时改为"必须真的抬高", 达到线时仍用"不许劣化"。 */
+        if (nbq < 0.40){ if (nbq <= nb0 + 1e-9) continue; }
+        else if (nbq < nb0 - 0.02) continue;
+        const cand = _prpSetXY(blk, q);
+        const rr = _prpBondRatios(cand);
+        if (rr.min < 0.70 || rr.max > 2.59) continue;
+        if (_prpRingAngOf(cand) > 8.0) continue;
+        const g = _prpLabelGapInfo(_prpParseV2000(cand), q, med, adj, bonds);
+        /* 目标: 先消交叉(交叉多的不要), 交叉一样才比净空 */
+        if (cq < bestCross || (cq === bestCross && g.gap > bestGap + 1e-6)){
+          bestCross = cq; bestGap = g.gap; bestBlk = cand;
+        }
+      }
+    }
+  }
+  if (globalThis.__PRP_DBG) console.log('[sweep] rot', nRot, 'tried', nTried, 'gap', +base.gap.toFixed(3), '->', +bestGap.toFixed(3), '| 交叉', cross0, '->', bestCross);
+  return bestBlk;
+}
+
+/* 只在「展开画法确实摆不开」时才缩写(净空 < 闸门线 0.45), 并保证缩写后确实更好;
+ * 缩写块上再跑一遍拥挤/净空修复 —— 少 12 个 F 之后可动空间大得多。 */
+function _prpAbbrevCF3IfHopeless(blk){
+  if (!blk) return null;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return null; }
+  const nA = P.nAtoms | 0;
+  if (!(nA > 12)) return null;                  // 小分子不可能挤, 省掉一次全量度量
+  const xy = _prpXYOf(P); if (!xy) return null;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  if (bonds.length < 3) return null;
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((p,q)=>p-q)[(ds.length>>1)];
+  if (!(med > 0.2)) return null;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const info0 = _prpLabelGapInfo(P, xy, med, adj, bonds);
+  /* 触发条件: 标签净空不过线, **或**已经出现键线交叉 / 原子叠在一起。
+   * 后两种原本拦不住 —— 分片 89 CC-wKR7rvAm4(邻-CF3 的 N-苯基 + 另一苯基叠在一起, nb 0.269,
+   *   交叉 2)净空 0.63 很宽, 旧判据直接跳过缩写, 而那三个 F 恰恰是可动的空间。 */
+  if (info0.gap >= 0.45 && _prpCrossCount(xy, bonds) === 0 && _prpMinNB(xy, bonds, nA) >= 0.40) return null;
+  const ab = _prpAbbrevCF3(blk);
+  if (!ab) return null;
+  /* 缩写后原子数从 45 降到 33, 但**坐标还是按含 F 的老布局留下的** —— 蜂窝状的 F 空位会让
+   * 布局依旧偏挤(实测 CC-tdRsFE1iQ 只从 0.245 抬到 0.292, 仍然不合格)。
+   * 所以把缩写块重新送进 RDKit 出两套新坐标(depictor / coordgen), 连同原坐标一起做候选。 */
+  const cands = [ab.blk];
+  try {
+    const mk = (coordgen) => {
+      let mm = null;
+      try { mm = RDKit.get_mol(ab.blk); } catch(e){ return null; }
+      if (!mm) return null;
+      try {
+        if (coordgen){ mm.set_new_coords(true); return mm.get_molblock(); }
+        return mm.get_new_coords();
+      } catch(e){ return null; }
+      finally { try { mm.delete(); } catch(e){} }
+    };
+    const b1 = mk(false); if (b1) cands.push(b1);
+    const b2 = mk(true);  if (b2) cands.push(b2);
+  } catch(e){}
+  let best = null;
+  const origBad = (_prpCrossCount(xy, bonds) > 0) || (_prpMinNB(xy, bonds, nA) < 0.40);
+  /* 代价控制(2026-12-04): 候选顺序是「同一套种子的浅链 → 深链」, 一过 0.68 立刻收工。
+   *   分片 100 实测 21.8% 的分子 >1s —— 但那是这条链路本来就有的代价(缩写+重排+转键),
+   *   不是今天的改动带来的; 已用找环缓存把每次打分的环查找降到近似零。 */
+  const fixUp = (c0, deep) => {
+    let b = c0;
+    try { b = _prpFixCrowding(b); } catch(e){}
+    try { b = _prpFixLabelGap(b); } catch(e){}
+    try { b = _prpFinalizeAcridoneCarbonyls(b); } catch(e){}
+    try { b = _prpPushAbbrevLabels(b, ab.labels); } catch(e){}
+    if (deep){
+      b = _prpSweepRounds(b, 3, 15);
+      if (_prpStillBad(b)) b = _prpSweepRounds(b, 3, 5);
+      try { b = _prpPushAbbrevLabels(b, ab.labels); } catch(e){}
+    }
+    return b;
+  };
+  for (const c0 of cands){
+    for (const deep of [false, true]){
+      const b = fixUp(c0, deep);
+      const r = _prpAbbrevVerdict(b, ab.labels, info0.gap, origBad);
+      if (r && (!best || r.gap > best.gap)) best = r;
+      if (best && best.gap >= 0.68) return best;   // 已到渲染器目标, 不必再试
+    }
+  }
+  return best;
+}
+/* 通用「标签压线」兜底(2026-12-04): 不是 CF3 的病, _prpFixLabelGap 也没救回来时,
+ * 再上两招零风险的: ① 可转单键整段扫角(把整个酯基/芳基转开) ② 端基标签沿键外推。
+ * 只会动"净空 < 0.45 的分子", 且验收要求全套指标都进闸门线, 所以对已合格的分子零影响。
+ * 起因: 分片 64 的 N-(2-硝基苯基)-2,6-双(萘-2-基)-1,4-二氢吡啶-3,5-二甲酸二乙酯 一族,
+ *   50 个原子、4 个酯基 O + 硝基, _prpFixLabelGap 停在 0.322; 转开一个酯基就到 0.476。 */
+function _prpLabelFallback(blk){
+  if (!blk) return null;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return null; }
+  const nA = P.nAtoms | 0;
+  if (!(nA > 12)) return null;
+  const xy = _prpXYOf(P); if (!xy) return null;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  if (bonds.length < 3) return null;
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((p,q)=>p-q)[(ds.length>>1)];
+  if (!(med > 0.2)) return null;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const info0 = _prpLabelGapInfo(P, xy, med, adj, bonds);
+  const cross0 = _prpCrossCount(xy, bonds);
+  if (info0.gap >= 0.45 && cross0 === 0) return null;
+  /* 单轮扫角只转一个片段; 有几个交叉就要好几轮, 每轮都从当前最好解出发再转。
+   * 先 15° 粗扫(快), 仍不过闸门再 5° 细扫 —— 实测有解正好落在 5° 网格上而 15° 错过
+   *   (分片 89 CC-kDgE80woA: 干净的 355° 位置, 15° 只能取 0 / -15 都压线)。 */
+  let b = _prpSweepRounds(blk, 3, 15);
+  if (_prpStillBad(b)) b = _prpSweepRounds(b, 4, 5);
+  let P2; try { P2 = _prpParseV2000(b); } catch(e){ return null; }
+  const nA2 = P2.nAtoms | 0;
+  const xy2 = _prpXYOf(P2); if (!xy2) return null;
+  const b2 = _prpBondsOf(P2.bondLines, nA2);
+  const ds2 = b2.map(([a,c]) => Math.hypot(xy2[a][0]-xy2[c][0], xy2[a][1]-xy2[c][1]));
+  const med2 = ds2.slice().sort((p,q)=>p-q)[(ds2.length>>1)];
+  if (!(med2 > 0.2)) return null;
+  const adj2 = _prpBuildAdj(P2.bondLines, nA2);
+  const info2 = _prpLabelGapInfo(P2, xy2, med2, adj2, b2);
+  const dbg = globalThis.__PRP_DBG;
+  const rej = (why) => { if (dbg) console.log('[gapfix] REJECT', why, '| gap', +info0.gap.toFixed(3), '->', +info2.gap.toFixed(3)); return null; };
+  if (info0.gap < 0.45 && info2.gap < 0.45) return rej('仍不到 0.45');
+  if (info2.gap < info0.gap - 0.02) return rej('净空被搞差');
+  if (_prpCrossCount(xy2, b2) > 0) return rej('有交叉');
+  const rr = _prpBondRatios(b); if (rr.min < 0.70) return rej('短键' + rr.min.toFixed(2));
+  if (rr.max > 2.59) return rej('长键' + rr.max.toFixed(2));
+  const ang = _prpRingAngOf(b); if (ang > 8.0) return rej('环角' + ang.toFixed(1));
+  if (_prpMinNB(xy2, b2, nA2) < 0.40) return rej('原子过近');
+  return { blk: b, gap0: info0.gap, gap: info2.gap };
+}
+
+/* 按闸门口径给一张坐标做全套体检(交叉 / 原子间距 / 标签净空 / 键长比 / 环角)。
+ * 与 render_gate.js::measure 同口径, 任一项不过返回 null 或交回数值由调用方判。 */
+function _prpGateCheck(blk){
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return null; }
+  const nA = P.nAtoms | 0;
+  const xy = _prpXYOf(P); if (!xy) return null;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  if (!bonds.length) return null;
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((p,q)=>p-q)[(ds.length>>1)];
+  if (!(med > 0.2)) return null;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const info = _prpLabelGapInfo(P, xy, med, adj, bonds);
+  const rr = _prpBondRatios(blk);
+  return { blk, cross: _prpCrossCount(xy, bonds), nb: _prpMinNB(xy, bonds, nA),
+           gap: info.gap, rrMin: rr.min, rrMax: rr.max, ang: _prpRingAngOf(blk) };
+}
+function _prpGatePass(g){
+  return !!g && g.cross === 0 && g.nb >= 0.40 && g.gap >= 0.45
+      && g.rrMin >= 0.70 && g.rrMax <= 2.59 && g.ang <= 8.0;
+}
+/* 反复「转键 + 端基外推」: 每轮只动一个片段, 有几个缺陷就要几轮, 每轮都从上一轮的最好解出发。
+ * step=15 粗扫(快), step=5 细扫(慢 3 倍, 只在前者救不回来时才用)。 */
+function _prpSweepRounds(b, rounds, step){
+  for (let rd = 0; rd < rounds; rd++){
+    const prev = b;
+    try { b = _prpSweepRotatable(b, 0.52, step); } catch(e){}
+    try { b = _prpPushLabeledOut(b, 0.52); } catch(e){}
+    if (b === prev) break;
+  }
+  return b;
+}
+function _prpStillBad(blk){
+  const g = _prpGateCheck(blk);
+  if (!g) return true;
+  return g.cross > 0 || g.nb < 0.40 || g.gap < 0.45;
+}
+
+/* 多引擎种子兜底(2026-12-04): 有些拥挤分子是"某一套布局天生排不开", 换引擎重排后走同一条修复链
+ * 就能排干净 —— 实测 CC-P0j6ZfrMz / CC-SKSouT4rm(两个苄酯 + 一个苄氧基挤 1,4-DHP 母核):
+ *   coordgen 种子无论怎么转键都留 1 处 C-O × C-O 交叉, 换成 depictor 种子后一次过闸门。
+ * 只给"当前解已经过不了闸门"的分子用, 且候选必须**全套指标**都进闸门线才接管 —— 对已合格分子零影响。 */
+function _prpSeedFallback(seeds, curBlk){
+  const g0 = curBlk ? _prpGateCheck(curBlk) : null;
+  if (_prpGatePass(g0)) return null;                  // 已合格, 绝不折腾
+  let best = null;
+  for (const s0 of seeds){
+    if (!s0) continue;
+    let b = s0;
+    try { b = _prpFixCrowding(b); } catch(e){}
+    try { b = _prpFixLabelGap(b); } catch(e){}
+    try { b = _prpFinalizeAcridoneCarbonyls(b); } catch(e){}
+    b = _prpSweepRounds(b, 3, 15);
+    if (_prpStillBad(b)) b = _prpSweepRounds(b, 4, 5);
+    const g = _prpGateCheck(b);
+    if (!_prpGatePass(g)) continue;
+    if (!best || g.gap > best.gap) best = g;
+  }
+  if (globalThis.__PRP_DBG) console.log('[seedfb]', best ? ('PASS gap ' + best.gap.toFixed(3)) : 'no better seed');
+  return best ? best.blk : null;
+}
+
+/* 缩写候选的验收: 全套闸门指标 + 字形盒, 一项不过就整条丢掉(宁可保留原画法也不换个缺陷)。
+ * origBad: 原解本来就有交叉/原子过近 —— 那时"净空要涨 0.10"这条不适用(该缺陷跟净空无关),
+ *   只要缩写后全套指标进线即可, 否则会为空涨净空而白丢唯一能救的解。 */
+function _prpAbbrevVerdict(b, labels, gap0, origBad){
+  let P2; try { P2 = _prpParseV2000(b); } catch(e){ return null; }
+  const nA2 = P2.nAtoms | 0;
+  const xy2 = _prpXYOf(P2); if (!xy2) return null;
+  const b2 = _prpBondsOf(P2.bondLines, nA2);
+  const ds2 = b2.map(([a,c]) => Math.hypot(xy2[a][0]-xy2[c][0], xy2[a][1]-xy2[c][1]));
+  const med2 = ds2.slice().sort((p,q)=>p-q)[(ds2.length>>1)];
+  if (!(med2 > 0.2)) return null;
+  const adj2 = _prpBuildAdj(P2.bondLines, nA2);
+  const info2 = _prpLabelGapInfo(P2, xy2, med2, adj2, b2);
+  const dbg = globalThis.__PRP_DBG;
+  const rej = (why) => { if (dbg) console.log('[abbr] REJECT', why, '| gap0', +gap0.toFixed(3), 'gap2', +info2.gap.toFixed(3), '| 最差原子', info2.atom, info2.sym, '冲突键', JSON.stringify(info2.bond)); return null; };
+  if (!origBad && info2.gap < gap0 + 0.10) return rej('净空没实质改善');
+  if (info2.gap < 0.45) return rej('净空仍未过闸门线');
+  if (_prpCrossCount(xy2, b2) > 0) return rej('仍有交叉');
+  /* 缩写后必须全套指标都进闸门线 —— 否则等于把一个缺陷换成另一个缺陷 */
+  const rr = _prpBondRatios(b); if (rr.min < 0.70) return rej('短键' + rr.min.toFixed(2));
+  if (rr.max > 2.59) return rej('长键' + rr.max.toFixed(2));
+  const ang = _prpRingAngOf(b); if (ang > 8.0) return rej('环角' + ang.toFixed(1));
+  if (_prpMinNB(xy2, b2, nA2) < 0.40) return rej('原子过近');
+  /* 字形盒必须清空, 否则宁可回到展开画法(那时至少还有一个真标签不压字) */
+  const box = _prpAbbrevBoxMargin(P2, xy2, med2, b2, labels);
+  if (box < 0) return rej('缩写标签自身压字' + box.toFixed(2));
+  return { blk: b, labels, gap0, gap: info2.gap, box };
+}
+
 /* 清查「歪歪扭扭」的 9-芳基吖啶-1,8-二酮一类: 先把稠合母核的 N 摆到正上方,
  * 再把单点悬挂的芳基系链键摆到正下方; 只有摆正后仍压线/过近, 才沿系链方向纯拉长键。
  * 只认「2~3 个六元环稠合 + 环内 N + 2 个环外羰基 O」这套骨架; 含五元环的咪唑/吡唑二酮不碰。 */
@@ -2180,8 +2712,28 @@ function molToSVG(smiles, _w, _h){
       if (blk){ try { blk = _prpFixLabelGap(blk); } catch(e){} }
       /* 标签修复可能把 C=O 又转歪; 最后统一归位到环键角平分线。 */
       if (blk){ try { blk = _prpFinalizeAcridoneCarbonyls(blk); } catch(e){} }
+      /* CF3 缩写兜底(2026-12-04): 展开画法净空 < 0.45 才启用, 见 _prpAbbrevCF3 注释。 */
+      let atomLabels = null;
+      if (blk){
+        try {
+          const ab = _prpAbbrevCF3IfHopeless(blk);
+          if (ab){ blk = ab.blk; atomLabels = ab.labels; }
+          else {
+            /* 缩写用不上/没用(非 CF3 的拥挤)时, 再上一次通用兜底: 转键 + 端基外推 */
+            const fb = _prpLabelFallback(blk);
+            if (fb) blk = fb.blk;
+            /* 还是过不了闸门就换引擎种子重排: 少数拥挤分子是某套布局天生排不开(见 _prpSeedFallback) */
+            try {
+              const sfb = _prpSeedFallback([blkE, blkA], blk);
+              if (sfb) blk = sfb;
+            } catch(e){}
+          }
+        } catch(e){}
+      }
       // 调试/审计钩子: 让离线审计脚本能拿到"这一张图实际用的坐标"(浏览器控制台也可查)
       if (blk) globalThis.__PRP_LASTBLK = blk;
+      globalThis.__PRP_LASTLABELS = atomLabels || null;
+
       // 关键修正(2026-11-05, C=N 交叉双键): RDKit 写 molblock 时会把"未指定 E/Z 的双键"
       //   标成 stereo=3(either), 再解析回来画图就会画成**交叉双键**(两条线在中点交叉成 X)——
       //   肟 C=N、腙 C=N、查尔酮 C=C 等库全部中招。清掉键的 stereo 字段即可恢复平行双线;
@@ -2189,7 +2741,15 @@ function molToSVG(smiles, _w, _h){
       if (blk) blk = _prpClearBondStereo(blk);
       let svg0 = null, molFromBlk = null;
       if (blk){ try { molFromBlk = RDKit.get_mol(blk); } catch(e){ molFromBlk = null; } }
-      try { svg0 = (molFromBlk || mol).get_svg(W, H); } catch(e){ svg0 = null; }
+      /* CF3 缩写只能用 get_svg_with_highlights 的 atomLabels 画(本版 MinimalLib 的
+       *   get_svg 不支持第三个 details 参数, 调用会直接抛"invalid number of arguments")。
+       *   拿不到就退回 get_svg —— 宁可少个标签, 也不能整张图出不来。 */
+      try {
+        if (molFromBlk && atomLabels && typeof molFromBlk.get_svg_with_highlights === 'function')
+          svg0 = molFromBlk.get_svg_with_highlights(JSON.stringify({ width: W, height: H, atomLabels }));
+        else svg0 = (molFromBlk || mol).get_svg(W, H);
+      } catch(e){ svg0 = null; }
+      if (svg0 == null) { try { svg0 = (molFromBlk || mol).get_svg(W, H); } catch(e){ svg0 = null; } }
       if (svg0 == null) svg0 = mol.get_svg(W, H);
       let svg = svg0;
       if (blk){ try { svg = postRotatePendantRings(svg0, blk); } catch(e){} }

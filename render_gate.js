@@ -101,10 +101,10 @@ function findRings(adj, n, t){
   return uniq;
 }
 /* 度量: 全部基于"实际用于出图的那份坐标" */
-function measure(blk, svg){
+function measure(blk, svg, labels){
   const P = parseBlk(blk);
   const { nA, xy, bonds, symbols } = P;
-  const m = { nA, nB: bonds.length, cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, ringAng: 0, svgOK: 0 };
+  const m = { nA, nB: bonds.length, cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, svgOK: 0, nAbbr: 0 };
   m.svgOK = (svg && svg.indexOf('bond-') >= 0) ? 1 : 0;
   if (!bonds.length) return m;
   const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
@@ -160,6 +160,38 @@ function measure(blk, svg){
     }
   }
   m.ringAng = cnt ? sum/cnt : 0;
+  /* ★ 缩写标签(CF3 等)的字形盒(2026-12-04): 渲染器对摆不开的多氟分子会把 CF3 写成缩写,
+   *   那种标签横向 3 个字, 用"原子中心 → 键线段"根本量不出压字。这里按实测字形尺寸
+   *   (单字半边 0.29、三字半宽 0.87、半高 0.33, 单位=中位键长)做盒 vs 盒、盒 vs 键线段。
+   *   口径与 search/app.js::_prpAbbrevBoxMargin 一致 —— 那边是"渲染器自己保证清空",
+   *   这边是独立复算, 互相不引用。 */
+  if (labels && Object.keys(labels).length){
+    const HX = 0.40, HY = 0.24, GH = 0.15;   // 实测墨迹尺寸: 三字半宽 0.40 / 半高 0.24 / 单字半边 0.15
+    const inside = (p, cx, cy) => Math.abs(p[0]-cx) < HX*med && Math.abs(p[1]-cy) < HY*med;
+    for (const k of Object.keys(labels)){
+      m.nAbbr++;
+      const i = +k, cx = xy[i][0], cy = xy[i][1];
+      const c1 = [cx-HX*med, cy-HY*med], c2 = [cx+HX*med, cy-HY*med],
+            c3 = [cx+HX*med, cy+HY*med], c4 = [cx-HX*med, cy+HY*med];
+      for (const [a, b] of bonds){
+        if (a === i || b === i) continue;
+        let g;
+        if (inside(xy[a], cx, cy) || inside(xy[b], cx, cy)) g = -1;
+        else if (segCross(xy[a], xy[b], c1, c2) || segCross(xy[a], xy[b], c2, c3) ||
+                 segCross(xy[a], xy[b], c3, c4) || segCross(xy[a], xy[b], c4, c1)) g = -1;
+        else g = Math.min(ptSegDist(c1, xy[a], xy[b]), ptSegDist(c2, xy[a], xy[b]),
+                          ptSegDist(c3, xy[a], xy[b]), ptSegDist(c4, xy[a], xy[b])) / med;
+        if (g < m.boxGap) m.boxGap = g;
+      }
+      for (let j = 0; j < nA; j++){
+        if (j === i) continue;
+        const s = symbols[j] || '';
+        if (s === 'C' || s === 'H' || !s) continue;
+        const g = Math.max(Math.abs(xy[j][0]-cx)/med - (HX+GH), Math.abs(xy[j][1]-cy)/med - (HY+GH));
+        if (g < m.boxGap) m.boxGap = g;
+      }
+    }
+  }
   return m;
 }
 function failReasons(m){
@@ -170,6 +202,7 @@ function failReasons(m){
   if (m.bondMax > THRESH.bondMax) r.push('长键' + m.bondMax.toFixed(2));
   if (m.minNB < THRESH.minNB) r.push('原子过近' + m.minNB.toFixed(2));
   if (m.labelGap < THRESH.labelGap) r.push('标签压线' + m.labelGap.toFixed(2));
+  if (m.boxGap < 0) r.push('缩写标签压字' + m.boxGap.toFixed(2));
   if (m.ringAng > THRESH.ringAngMean) r.push('环角' + m.ringAng.toFixed(1) + '°');
   return r;
 }
@@ -187,13 +220,20 @@ function argVal(name, def){
 }
 const FULL = argv.includes('--full');
 const CAL = argv.includes('--calibrate');
+const PROG = argv.includes('--progress');   // 每片跑完立刻打一行(长扫描时看进度/断点续跑)
 const POOL = argv.includes('--pool');   // 首页代表池 rail_pool.json (293 类代表)
 const SAMPLE = +(argVal('--sample', 1200));
 const APPJS = argVal('--appjs', path.join(SEARCH, 'app.js'));
 let shards = [];
+let SLICE = null;   // {i,n}: 只跑第 i 份(记录下标 mod n), 把一片全量切成 n 个进程并行
 if (POOL){
   shards = ['pool'];
 } else {
+  const si = argv.indexOf('--slice');
+  if (si >= 0){
+    const [a, b] = String(argv[si+1] || '0/1').split('/').map(Number);
+    SLICE = { i: a | 0, n: Math.max(1, b | 0) };
+  }
   const i = argv.indexOf('--shards');
   if (i >= 0){
     for (let k = i+1; k < argv.length && !argv[k].startsWith('--'); k++) shards.push(+argv[k]);
@@ -228,29 +268,37 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
     if (!fs.existsSync(p)){ console.log('  ! 数据文件不存在: ' + p); continue; }
     const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
     const arr = POOL ? parsed.items : parsed;
-    const step = FULL ? 1 : Math.max(1, Math.ceil(arr.length / SAMPLE));
+    let step = FULL ? 1 : Math.max(1, Math.ceil(arr.length / SAMPLE));
+    let start = 0;
+    if (SLICE){ step = SLICE.n; start = SLICE.i; }
     let n = 0, fail = 0;
-    const agg = { cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, ringAng: 0, warn: 0 };
-    for (let i = 0; i < arr.length; i += step){
+    const agg = { cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, warn: 0, nAbbr: 0 };
+    for (let i = start; i < arr.length; i += step){
       const it = arr[i];
       if (!it || !it.s){ continue; }
       let svg = null;
       try { svg = molToSVG(it.s, 240, 190); } catch(e){ svg = null; }
       const blk = globalThis.__PRP_LASTBLK;
+      const labels = globalThis.__PRP_LASTLABELS || null;
       n++;
       if (!svg || !blk){ fail++; bad.push({ sh, code: it.code, why: ['渲染失败'] }); continue; }
-      const m = measure(blk, svg);
+      const m = measure(blk, svg, labels);
       agg.cross += m.cross;
       if (m.bondMin < agg.bondMin) agg.bondMin = m.bondMin;
       if (m.bondMax > agg.bondMax) agg.bondMax = m.bondMax;
       if (m.minNB < agg.minNB) agg.minNB = m.minNB;
       if (m.labelGap < agg.labelGap) agg.labelGap = m.labelGap;
       if (m.ringAng > agg.ringAng) agg.ringAng = m.ringAng;
+      if (m.boxGap < (agg.boxGap === undefined ? 9 : agg.boxGap)) agg.boxGap = m.boxGap;
+      agg.nAbbr = (agg.nAbbr || 0) + m.nAbbr;
       const rs = failReasons(m);
       if (rs.length){ fail++; if (bad.length < 40) bad.push({ sh, code: it.code, why: rs, s: it.s }); }
       else { const ws = warnReasons(m); if (ws.length) agg.warn++; }
     }
     rows.push({ sh, n, fail, ...agg });
+    if (PROG) console.log('[进度] 片' + String(sh).padEnd(4) + ' 渲染' + String(n).padStart(5)
+      + ' 不合格' + String(fail).padStart(3) + ' 交叉' + String(agg.cross).padStart(3)
+      + (fail ? '   <<< 有缺陷' : ''));
     totN += n; totR += fail; totFail += fail;
   }
 
