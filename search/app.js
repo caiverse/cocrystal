@@ -2163,13 +2163,18 @@ function _prpSweepRotatable(blk, floor, step){
         }
         const cq = _prpCrossCount(q, bonds);
         if (cq > bestCross) continue;                          // 交叉更多, 直接放弃
-        /* 原子间距守卫: 起点已经低于闸门线(0.40)时, "不许劣化"会把**所有**候选都筛掉 ——
-         *   转角搜索直接变成空转(分片 89 CC-wKR7rvAm4 就是这么卡住的: nb0=0.269, 一次都没被接受)。
-         *   故低于线时改为"必须真的抬高", 达到线时仍用"不许劣化"。 */
-        const nbThr = (nb0 < 0.40) ? nb0 : Math.max(0.40, nb0 - 0.02);
-        const nbq = _prpMinNB(q, bonds, nA, nbThr - 1e-9);     // 带阈值: 踩线即返回, 省掉大半个 O(nA²)
-        if (nb0 < 0.40){ if (nbq <= nb0 + 1e-9) continue; }
-        else if (nbq < nb0 - 0.02 || nbq < 0.40) continue;
+        /* 原子间距守卫分两档 —— 这是两次踩坑换来的:
+         * ① 起点已低于闸门线(0.40)时, "不许劣化"会把**所有**候选筛掉, 转角搜索直接空转
+         *    (分片 89 CC-wKR7rvAm4: nb0=0.269, 一次都没被接受)。故低于线时改为"必须真的抬高"。
+         * ② **消交叉与保间距要分开定价**: 原来不分档, 一律要求 nbq >= nb0-0.02。当分子本来很松
+         *    (如 CC-qPnC538aQ nb0=0.675)时, 这等于要求 nb>=0.655 —— 而闸门线只有 0.40,
+         *    "用一点间距冗余换掉一处交叉"这种唯一可行的路被白白堵死, 两套种子都卡在原地不动。
+         *    故: 交叉变少的候选只要求"仍过闸门线"; 交叉不变的候选才用"不许劣化"。
+         *    中间态一旦退回闸门线以下就再也回不来(只接受单调改善), 所以仍要卡 0.40。 */
+        const nbLim = (cq < bestCross) ? 0.40
+                    : ((nb0 < 0.40) ? nb0 : Math.max(0.40, nb0 - 0.02));
+        const nbq = _prpMinNB(q, bonds, nA, nbLim - 1e-9);     // 带阈值: 踩线即返回, 省掉大半个 O(nA²)
+        if (nbq < nbLim) continue;
         /* 净空放在"构建候选块 / 量键长 / 量环角"**之前**算 —— 它带阈值早退, 大多数候选死在这一步,
          *   而 _prpSetXY/_prpBondRatios/_prpRingAngOf 都是要真花钱的。
          *   ★ 顺手修掉这里原来每转一个角度就把整份 molblock 重新 _prpParseV2000 一遍的浪费:
