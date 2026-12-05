@@ -69,12 +69,29 @@ def paren_ok(s):
     return not st
 
 
+def _git(*args):
+    r = subprocess.run(['git', '-C', REPO] + list(args), capture_output=True, text=True)
+    return r.stdout.splitlines() if r.returncode == 0 else []
+
+
 def changed_shards():
-    out = subprocess.run(['git', '-C', REPO, 'diff', 'HEAD', '--name-only'],
-                         capture_output=True, text=True, check=True).stdout.splitlines()
-    out += subprocess.run(['git', '-C', REPO, 'ls-files', '--others', '--exclude-standard'],
-                          capture_output=True, text=True, check=True).stdout.splitlines()
-    return sorted({int(m.group(1)) for f in out if (m := SHARD_RE.search(f))})
+    """待审分片 = 工作区改动 ∪ 未跟踪文件 ∪ **已提交但未推送的提交**。
+
+    ★ 2026-12-05 修盲点：旧实现只用 `git diff HEAD` + `ls-files --others`，
+      对"已经 commit 但还没 push"的分片完全看不见 ⇒ 提交完再 push 时
+      changed_shards 返回空，渲染闸门被静默跳过（萘基 71,277 条那次就是这样，
+      全靠人工另跑 gate_changed.js 才补上）。改为以 origin/main 为基准。
+    """
+    files = set(_git('diff', 'HEAD', '--name-only'))
+    files |= set(_git('ls-files', '--others', '--exclude-standard'))
+    base = None
+    for cand in ('origin/main', 'HEAD^'):
+        if _git('rev-parse', '--verify', '--quiet', cand):
+            base = cand
+            break
+    if base:
+        files |= set(_git('diff', base + '..HEAD', '--name-only'))
+    return sorted({int(m.group(1)) for f in files if (m := SHARD_RE.search(f))})
 
 
 def shard_path(i):
