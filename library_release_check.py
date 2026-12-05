@@ -23,6 +23,31 @@ def fail(msg):
     print('FAIL:', msg)
     return False
 
+def sync_home(st, mf):
+    """把首页 index.html 里两处硬编码的库规模数字同步成 stats/manifest 的实际值。
+    上新库后无需手改；幂等，没变化时不动文件。"""
+    import re
+    p = os.path.join(ROOT, 'index.html')
+    if not os.path.exists(p):
+        print('SKIP: index.html 不在根目录，跳过首页数字同步')
+        return
+    h = open(p, encoding='utf-8').read()
+    n = mf.get('count', st.get('total'))
+    nProd = st.get('n_product')
+    nReag = st.get('n_reagent')
+    if nProd is None or nReag is None:
+        return
+    note = '收录工作区 %d 个产物库 + %d 个原料库，共 %s 条化合物' % (nProd, nReag, format(n, ','))
+    h2 = re.sub(r'收录工作区 \d+ 个产物库 \+ \d+ 个原料库，共 [\d,]+ 条化合物', note, h)
+    h2 = re.sub(r'\d+万\+产物库·结构实时检索', '%d万+产物库·结构实时检索' % (n // 10000), h2)
+    if h2 != h:
+        open(p, 'w', encoding='utf-8').write(h2)
+        print('首页数字已同步: %s' % note)
+        print('提示: index.html 已改动，记得一起提交，否则线上仍是旧数字。')
+    else:
+        print('首页数字已是当前口径: %s' % note)
+
+
 def main():
     ok = True
     mf = json.load(open(os.path.join(DATA, 'products.manifest.json'), encoding='utf-8'))
@@ -84,6 +109,8 @@ def main():
         ok &= fail('byCategory 未覆盖记录类别: ' + str(list(bad_cat.items())[:8]))
 
     print('分片=%d 类别=%d 唯一code=%d' % (len(shards), len(cs['byCategory']), len(codes)))
+    if ok:
+        sync_home(st, mf)
     if ok:
         print('LIBRARY RELEASE CHECK PASS')
     return 0 if ok else 1
