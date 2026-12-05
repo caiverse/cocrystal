@@ -24,12 +24,17 @@ REPO = 'C:/Users/bc/cocrystal'
 SHARD_RE = re.compile(r'products\.(\d+)\.json$')
 
 # 另一会话在改的分片，本批一律不写
-SKIP = {46, 63, 64, 96, 126, 179, 180, 181, 182, 183, 184, 185, 188, 189, 190, 191,
-        192, 193, 196, 197, 198, 201, 203, 205, 207, 209, 219, 227, 234, 273, 281,
-        284, 303, 304, 312, 313, 314, 317, 325, 328}
+SKIP = set()   # 另一会话的 40 片已提交，本批全部纳入
 
-RING = ('吡啶|呋喃|噻吩|吡咯|嘧啶|哒嗪|吡嗪|噻唑|噁唑|异噁唑|咪唑|吡唑|三唑|四唑|'
-        '吲哚|萘|喹啉|异喹啉|苯并呋喃|苯并噻吩|咔唑|吖啶')
+RING_LIST = ['吡啶', '吡嗪', '嘧啶', '哒嗪', '三嗪', '四嗪', '吡咯', '咪唑', '吡唑', '三唑',
+             '四唑', '噁唑', '异噁唑', '噻唑', '异噻唑', '噁二唑', '噻二唑', '噻三唑',
+             '噁三唑', '呋咱', '呋喃', '噻吩', '吡喃', '氧杂蒽', '吲哚', '吲唑', '嘌呤',
+             '喹啉', '异喹啉', '萘啶', '喹唑啉', '喹喔啉', '酞嗪', '噌啉', '吖啶',
+             '吩噻嗪', '吩噁嗪', '咔唑', '萘', '蒽', '菲', '芘', '芴', '茚', '薁',
+             '苯并呋喃', '苯并噻吩', '苯并咪唑', '苯并噁唑', '苯并噻唑', '苯并三唑',
+             '苯并二噁英', '色酮', '香豆素']
+RING = '|'.join(sorted(RING_LIST, key=len, reverse=True)) + \
+       r'|[\u4e00-\u9fa5]+并\[[0-9a-z,\-]+\][\u4e00-\u9fa5]+'
 # 两种前缀形态（中文取代前缀与环名之间不加连字符，这是规则，不是笔误）：
 #   PRE_H  带尾连字符：2-氨基- 4-吡啶基…   （后面还跟位次）
 #   PRE_A  不带尾连字符：2-氯 直接贴环名    （取代基已收尾）
@@ -50,6 +55,10 @@ R4ZH = re.compile(r'(?<=[\d)])-\((%s)\)' % SIMP)
 SIMP_EN = ('phenyl|methyl|ethyl|propyl|isopropyl|butyl|tert-butyl|fluoro|chloro|bromo|'
            'iodo|hydroxy|amino|methoxy|ethoxy|cyano|nitro|carboxy|formyl|mercapto|vinyl')
 R4EN = re.compile(r'(?<=[\d)])-\((%s)\)(?![a-z])' % SIMP_EN)
+# R6/R7 不带撇的 N- 取代基（带撇的 N'- 已在第二批补过，已带括号的不匹配 → 幂等）
+R6 = re.compile(r"(?<![A-Za-z'])N-(?=\d)((?:\d+,)*\d+-(?:[一-龥（）()、,]+-)*"
+                r"[一-龥]*?(?:苯基|萘基|吡啶基|呋喃基|噻吩基|环己基))")
+R7 = re.compile(r'N-\((phenyl|methyl|ethyl|benzyl|naphthyl)\)')
 
 
 def fix_pair(r):
@@ -65,12 +74,20 @@ def fix_pair(r):
     n4 = R4ZH.sub(lambda m: '-%s' % m.group(1), n3)
     if n4 != n3:
         notes.append('R4zh')
+    n5 = R6.sub(lambda m: 'N-(%s)' % m.group(1), n4)
+    if n5 != n4:
+        notes.append('R6')
+    n4 = n5
     e2 = R1.sub(lambda m: '%s-%s-yl' % (m.group(1)[:-1], m.group(2)), e)
     if e2 != e:
         notes.append('R1')
     e3 = R4EN.sub(lambda m: '-%s' % m.group(1), e2)
     if e3 != e2:
         notes.append('R4en')
+    e4 = R7.sub(lambda m: 'N-%s' % m.group(1), e3)
+    if e4 != e3:
+        notes.append('R7')
+    e3 = e4
     # R3 需要结构：只有中文名带「试剂名尾巴」时才重算，英文跟着一起改
     if R3ZH.search(n4):
         mol = Chem.MolFromSmiles(r.get('s', ''))
