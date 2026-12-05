@@ -12,3 +12,9 @@ search/data/_backup_*
 # 命名审计的一次性结果快照
 name_audit*.json
 shard13_names.json
+
+# 结构性改名(萘基等)的临时工作目录, 内含 products.N.json / fp.N.bin 备份
+# 不忽略会被 prepush_audit.py 的 changed_shards()(ls-files --others)捡到,
+# 每次 push 都白跑 40 片全量渲染闸门
+_naf_work/
+_*_work/
