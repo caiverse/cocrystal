@@ -16,7 +16,20 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<script defer src="https://events.vercount.one/js"></script>
+<!-- ★ 2026-12-06: 统计脚本不能用 defer —— events.vercount.one 走 Cloudflare, 国内无代理实测
+     33 秒 ERR_TIMED_OUT, defer 会阻塞 DOMContentLoaded 并连带拖慢首屏。改为 load 后 async 注入。 -->
+<script>
+(function(){
+  window.addEventListener('load', function(){
+    setTimeout(function(){
+      var s = document.createElement('script');
+      s.async = true;
+      s.src = 'https://events.vercount.one/js';
+      document.head.appendChild(s);
+    }, 1500);
+  });
+})();
+</script>
 <style>
   :root{
     --bg:#f5f7fa; --card:#ffffff; --text:#1f2329; --muted:#5b6472;

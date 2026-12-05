@@ -112,6 +112,19 @@ def main():
     if ok:
         sync_home(st, mf)
     if ok:
+        # ★ 2026-12-06: 首屏预览片是派生文件, 分片重建后必须同批重建 ——
+        #   否则首屏会长期展示旧数据(预览片里有名字/结构/代码)。幂等, 没变就跳过。
+        try:
+            import subprocess
+            r = subprocess.run([sys.executable, os.path.join(ROOT, 'gen_preview.py')],
+                               capture_output=True, text=True, encoding='utf-8', errors='replace')
+            for line in (r.stdout or '').strip().splitlines()[-4:]:
+                print('[preview] ' + line)
+            if r.returncode != 0:
+                ok &= fail('预览片生成失败: ' + (r.stderr or '')[-300:])
+        except Exception as e:
+            ok &= fail('预览片生成异常: %s' % e)
+    if ok:
         print('LIBRARY RELEASE CHECK PASS')
     return 0 if ok else 1
 

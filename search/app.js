@@ -25,6 +25,17 @@ let SHARD_LOADING = null;         // 正在进行的全量/批量加载 Promise(
 let CURRENT_SCOPE = '';           // 当前数据范围: ''=全库, 否则=类别名
 window.ensureAllLoaded = null;    // 供 structsearch.js 在结构检索前调用
 
+/* ---------- 首屏预览(2026-12-06) ----------
+ * 默认库分片 22MB/3 万条, 只为首屏 24 张卡片却要整片下载+整片 parse, 国内直连实测 >75s 未下完。
+ * 改成: 先拉 data/preview/<分片>.pv.json(前 2000 条完整记录, ~1.4MB) 立刻出内容,
+ * 完整分片在后台静默加载, 到齐后无缝替换并自动重搜一次。
+ * ★ 预览片绝不进 LOADED_SHARDS —— 它不是"已加载完整分片", 否则选库校验/条数对账全错。 */
+let PREVIEW_MANIFEST = null;      // data/preview/manifest.json
+let PREVIEW_LOADED = {};          // 分片名 -> 预览已装条数
+let INFLIGHT_SHARDS = new Set();  // 后台正在加载的分片名(用户要求精确结果时需等待)
+let FULL_READY = null;            // 首屏完整分片加载 Promise
+let FULL_PROGRESS = null;         // {name,got,total,done,all,retry} 后台下载进度
+
 const EXTRA_LABEL = {
   avail: '市售/文献', alkyl: '推荐烷化剂', ether_class: '类别', r_group: '烷氧基 R',
   derive_dir: '衍生化方向', note: '备注', tpsa: 'TPSA', hbd: 'HBD', hba: 'HBA',
@@ -2830,6 +2841,15 @@ function _updateMeta(){
   if (!el) return;
   const loaded = LOADED_SHARDS.size ? [...LOADED_SHARDS].reduce((s,n)=>s+(CATMAP && CATMAP.shardCounts ? CATMAP.shardCounts[n] : 0), 0) : 0;
   if (CURRENT_SCOPE){
+    // ★ 2026-12-06: 首屏预览态 —— 只装了前 N 条, 不能写"已载 3 万条"糊弄人。
+    const need = ((CATMAP && CATMAP.byCategory && CATMAP.byCategory[CURRENT_SCOPE]) || []);
+    const pv = need.reduce((s, n) => s + (PREVIEW_LOADED[n] || 0), 0);
+    const full = need.length > 0 && need.every(n => LOADED_SHARDS.has(n));
+    if (pv > 0 && !full){
+      if (FULL_PROGRESS && need.indexOf(FULL_PROGRESS.name) >= 0){ _paintFullProgress(); return; }
+      el.textContent = `${CURRENT_SCOPE} · 首屏已显示 ${pv.toLocaleString()} 条预览 / 全库 ${TOTAL_COUNT.toLocaleString()} 条`;
+      return;
+    }
     // 分片里可能混有其他 g 的记录(如 products.2 混了 2411 条别的类别),
     // 用 stats 的类别计数才与下拉框标注一致, 不能用分片物理总数。
     const scoped = (STATS_GLOBAL && STATS_GLOBAL.by_category && STATS_GLOBAL.by_category[CURRENT_SCOPE] != null)
@@ -2860,17 +2880,64 @@ function _dataURL(name){
   } catch(e){}
   return 'data/' + name;
 }
+/* 带超时的 fetch(2026-12-06)。
+ * ★ 原实现没有任何超时: TCP 半开时单次 fetch 可以挂几分钟, 再叠加 6 次指数退避
+ * (1+2+4+8+16=31s), 用户看到的就是"永远在转圈"。onProgress 用于大分片的字节进度。 */
+async function _fetchT(url, ms, onProgress){
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { cache: 'force-cache', signal: ctl.signal });
+    if (!onProgress || !r.ok || !r.body) return r;
+    const total = Number(r.headers.get('content-length')) || 0;
+    const reader = r.body.getReader();
+    const chunks = [];
+    let got = 0, last = 0;
+    for (;;){
+      const step = await reader.read();
+      if (step.done) break;
+      chunks.push(step.value);
+      got += step.value.length;
+      const now = Date.now();
+      if (now - last > 200){ last = now; onProgress(got, total); }
+    }
+    onProgress(got, total);
+    return new Response(new Blob(chunks), { status: r.status, statusText: r.statusText });
+  } catch(e){
+    if (e && e.name === 'AbortError') throw new Error('TIMEOUT');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function _fetchShardWithRetry(name){
   let lastErr = null;
   for (let attempt = 0; attempt < 6; attempt++){
     try {
-      const r = await fetch(_dataURL(name), { cache: 'force-cache' });
+      const big = FULL_PROGRESS && FULL_PROGRESS.name === name;
+      const r = await _fetchT(_dataURL(name), 90000, big ? (got, total) => {
+        // 后台下载: 进度画到 meta 上(此时 loading 遮罩已隐藏, 写它没人看得见)
+        FULL_PROGRESS.got = got;
+        if (total) FULL_PROGRESS.total = total;
+        _paintFullProgress();
+      } : null);
       if (r.ok) return r;
       lastErr = new Error('分片 ' + name + ' HTTP ' + r.status);
       if (r.status < 500 && r.status !== 429) throw lastErr;   // 4xx(非429)重试无用, 立即失败
     } catch(e){
       lastErr = e;
       if (e && e.message && /HTTP 4\d\d/.test(e.message) && !/429/.test(e.message)) throw e;
+      if (attempt < 5){
+        const why = (e && e.message === 'TIMEOUT') ? '网络超时' : '网络中断';
+        const tips = '「' + name + '」' + why + '，正在重试（' + (attempt + 2) + '/6）…';
+        _setLoadingText(tips);
+        if (FULL_PROGRESS && FULL_PROGRESS.name === name){
+          FULL_PROGRESS.retry = attempt + 1;
+          _paintFullProgress(tips);
+        } else {
+          _setStatus(tips);
+        }
+      }
     }
     if (attempt < 5) await new Promise(res => setTimeout(res, 1000 * Math.pow(2, attempt)));
   }
@@ -2896,6 +2963,68 @@ function _installShard(name, arr){
   }
   LOADED_SHARDS.add(name);
   return true;
+}
+/* 装预览片: 只填该分片的前 N 个槽位, **不登记 LOADED_SHARDS**(否则会被当成完整分片,
+ * 选库校验、条数对账、_updateMeta 的"已载"全部错)。完整分片到达后由 _installShard 覆盖。 */
+function _installPreview(name, arr){
+  const off = CATMAP.shardOffsets[name];
+  if (typeof off !== 'number') return false;
+  let n = 0;
+  for (let i = 0; i < arr.length; i++){
+    const idx = off + i;
+    if (DATA[idx]) continue;          // 完整数据已就位, 不回退覆盖
+    DATA[idx] = arr[i];
+    BLOBS[idx] = null;
+    ATOM_CNT[idx] = null;
+    n++;
+  }
+  PREVIEW_LOADED[name] = Math.max(PREVIEW_LOADED[name] || 0, arr.length);
+  window.PREVIEW_LOADED = PREVIEW_LOADED;
+  return n > 0;
+}
+/* 后台下载进度画到 meta(首屏遮罩已隐藏, 只能画这里) */
+function _paintFullProgress(override){
+  const g = FULL_PROGRESS;
+  const el = document.getElementById('meta');
+  if (!g || !el) return;
+  if (!override){
+    // 用户已切到别的库: 别把默认库的下载进度画到新库的 meta 上
+    const cur = (CURRENT_SCOPE && CATMAP && CATMAP.byCategory && CATMAP.byCategory[CURRENT_SCOPE]) || [];
+    if (cur.length && cur.indexOf(g.name) < 0) return;
+  }
+  if (override){ el.textContent = override; return; }
+  const mb = (b) => (b / 1048576).toFixed(1);
+  const pct = g.total ? Math.min(99, Math.floor(g.got / g.total * 100)) : null;
+  const pv = PREVIEW_LOADED[g.name] || 0;
+  const head = g.retry ? '重试 ' + g.retry + '/5 · ' : '';
+  el.textContent = `${CURRENT_SCOPE} · 首屏已显示 ${pv.toLocaleString()} 条预览 · 完整库下载中 `
+    + `${head}${mb(g.got)}${g.total ? ' / ' + mb(g.total) : ''} MB${pct != null ? ' · ' + pct + '%' : ''}`;
+}
+/* 首屏放行后, 后台把默认库的完整分片拉下来; 到齐自动重搜一次覆盖预览 */
+function _loadFullInBackground(def){
+  const names = ((CATMAP && CATMAP.byCategory && CATMAP.byCategory[def]) || [])
+    .filter(n => n && !LOADED_SHARDS.has(n));
+  if (!names.length) return;
+  names.forEach(n => INFLIGHT_SHARDS.add(n));
+  if (!FULL_PROGRESS){
+    FULL_PROGRESS = { name: names[0], got: 0, total: 0, done: 0, all: names.length, retry: 0 };
+  }
+  window.FULL_READY = FULL_READY = loadShards(names, (a, b) => {
+    if (FULL_PROGRESS){ FULL_PROGRESS.done = a; FULL_PROGRESS.all = b; }
+  }).then(() => {
+    names.forEach(n => INFLIGHT_SHARDS.delete(n));
+    FULL_PROGRESS = null;
+    _updateMeta();
+    // 数据到齐: 用户没换库、没输关键词、还停在第 1 页时重跑一次, 把预览 2000 条扩到全量。
+    // 已翻到后面的页就不动 —— 重搜会把 page 重置到 0, 等于把人踢回第一页。
+    const q = document.getElementById('search');
+    if (CURRENT_SCOPE === def && (!q || !q.value.trim()) && page === 0) search();
+  }).catch((e) => {
+    names.forEach(n => INFLIGHT_SHARDS.delete(n));
+    FULL_PROGRESS = null;
+    console.warn('[检索] 后台加载完整分片失败:', e && e.message);
+    _updateMeta();
+  });
 }
 // 加载指定分片(幂等); 返回是否实际发起请求。
 // ★ 单个分片失败不再整轮报废: 记入 FAILED_SHARDS 继续其余分片, 最后集中二次重试。
@@ -2969,13 +3098,14 @@ async function loadCategory(cat){
 async function load(){
   const loadingText = document.getElementById('loading-text');
 
-  // 三份轻量元数据: manifest(3KB) + stats(26KB) + category_shards(17KB)
+  // 三份轻量元数据: manifest(17KB) + stats(58KB) + category_shards(62KB)
+  // ★ 2026-12-06: 这三个请求原来都没有超时, 任一挂住页面就永远停在"正在加载结构引擎…"。
   try {
-    const mres = await fetch('data/products.manifest.json');
+    const mres = await _fetchT('data/products.manifest.json', 15000);
     if (mres.ok) MANIFEST = await mres.json();
   } catch(e){ MANIFEST = null; }
   try {
-    const sres = await fetch('data/stats.json');
+    const sres = await _fetchT('data/stats.json', 15000);
     if (sres.ok) STATS_GLOBAL = await sres.json();
   } catch(e){ STATS_GLOBAL = null; }
   LIBRARY_ORDER = (STATS_GLOBAL && Array.isArray(STATS_GLOBAL.library_order)) ? STATS_GLOBAL.library_order : [];
@@ -2983,9 +3113,14 @@ async function load(){
   // 无映射文件(旧部署)则回退: 一次性全量加载, 行为与旧版一致
   let legacy = false;
   try {
-    const cres = await fetch('data/category_shards.json');
+    const cres = await _fetchT('data/category_shards.json', 15000);
     if (cres.ok) CATMAP = await cres.json();
   } catch(e){ CATMAP = null; }
+  // 首屏预览片清单(可选): 缺失或读不到就走原全量逻辑, 不影响功能
+  try {
+    const pres = await _fetchT('data/preview/manifest.json', 10000);
+    if (pres.ok) PREVIEW_MANIFEST = await pres.json();
+  } catch(e){ PREVIEW_MANIFEST = null; }
   if (!MANIFEST || !MANIFEST.shards || !CATMAP || !CATMAP.shardOffsets){ legacy = true; }
 
   TOTAL_COUNT = legacy ? (MANIFEST ? MANIFEST.count : 0) : CATMAP.count;
@@ -3004,14 +3139,44 @@ async function load(){
     ATOM_CNT = records.map(_atomCount);
     MANIFEST = { shards: [] };
   } else {
-    // 默认展示 library_order 的第一个类别(当前 ~7.7 万条, 3 个分片)
+    // 默认展示 library_order 的第一个类别
     const def = CATMAP.default && CATMAP.byCategory[CATMAP.default] ? CATMAP.default : LIBRARY_ORDER[0];
+    CURRENT_SCOPE = def;
+    // ★ 2026-12-06 两阶段: 有预览片(前 2000 条, ~1.4MB)就先装预览立刻放行,
+    //   完整分片(可达 22MB)交给 _loadFullInBackground 静默下载。
+    //   注意 preview/manifest.json 的 key 是**分片名**(products.22.json), 不是类别名。
+    const pvShard = (CATMAP.byCategory[def] || []).find(n => PREVIEW_MANIFEST && PREVIEW_MANIFEST[n]);
+    if (pvShard){
+      const pv = PREVIEW_MANIFEST[pvShard];
+      try {
+        _setLoadingText(`正在加载「${def}」预览（${(pv.n || 0).toLocaleString()} 条）…`);
+        const pres = await _fetchT('data/preview/' + pv.file + '?v=' + pv.v, 20000);
+        if (!pres.ok) throw new Error('HTTP ' + pres.status);
+        const arr = await pres.json();
+        if (_installPreview(pvShard, arr)){
+          _buildCatFilter();
+          _updateMeta();
+          document.getElementById('loading').style.display = 'none';   // 首屏立即放行
+          _loadFullInBackground(def);
+          return TOTAL_COUNT;
+        }
+        throw new Error('预览片装了 0 条');
+      } catch(e){
+        console.warn('[检索] 预览片不可用, 回退全量加载:', e && e.message);
+        delete PREVIEW_MANIFEST[pvShard];
+      }
+    }
     _setLoadingText(`正在加载默认库「${def}」…`);
     await loadShards(CATMAP.byCategory[def] || []);
-    CURRENT_SCOPE = def;
   }
 
-  // 分类下拉: 用 stats.json 的计数(不依赖已加载数据), 保证首屏即可选任意库
+  _buildCatFilter();
+  _updateMeta();
+  return TOTAL_COUNT;
+}
+/* 分类下拉: 用 stats.json 的计数(不依赖已加载数据), 保证首屏即可选任意库。
+ * 抽成函数是因为首屏预览分支要提前 return, 也必须把下拉框建好。 */
+function _buildCatFilter(){
   const counts = (STATS_GLOBAL && STATS_GLOBAL.by_category) ? STATS_GLOBAL.by_category : {};
   let cats = Object.keys(counts);
   if (LIBRARY_ORDER.length){
@@ -3021,27 +3186,25 @@ async function load(){
     cats.sort((a,b)=>counts[b]-counts[a]);
   }
   const sel = document.getElementById('catFilter');
-  if (sel){
-    sel.innerHTML = '<option value="">全部分类</option>';
-    // 下拉必须反映实际加载的默认库: CATMAP.default 可能为空(历史遗留),
-    // 此时 load() 用的是 LIBRARY_ORDER[0]。若这里取 '' 会停在"全部分类",
-    // 搜索时 cat='' 不过滤, 已加载分片的全部记录会被误当成当前库结果。
-    const def = (CATMAP && CATMAP.default && CATMAP.byCategory[CATMAP.default])
-      ? CATMAP.default : LIBRARY_ORDER[0];
-    cats.forEach(c => {
-      const o = document.createElement('option');
-      o.value = c; o.textContent = `${c} (${(counts[c]||0).toLocaleString()})`;
-      if (c === def) o.selected = true;
-      sel.appendChild(o);
-    });
-  }
-  _updateMeta();
-  return TOTAL_COUNT;
+  if (!sel) return;
+  sel.innerHTML = '<option value="">全部分类</option>';
+  // 下拉必须反映实际加载的默认库: CATMAP.default 可能为空(历史遗留),
+  // 此时 load() 用的是 LIBRARY_ORDER[0]。若这里取 '' 会停在"全部分类",
+  // 搜索时 cat='' 不过滤, 已加载分片的全部记录会被误当成当前库结果。
+  const def = (CATMAP && CATMAP.default && CATMAP.byCategory[CATMAP.default])
+    ? CATMAP.default : LIBRARY_ORDER[0];
+  cats.forEach(c => {
+    const o = document.createElement('option');
+    o.value = c; o.textContent = `${c} (${(counts[c]||0).toLocaleString()})`;
+    if (c === def) o.selected = true;
+    sel.appendChild(o);
+  });
 }
 
 /* ---------- 检索 ---------- */
 let SEARCH_SEQ = 0;          // 后来者覆盖: 新输入作废旧检索, 不丢帧
-async function search(){
+async function search(opts){
+  const allowPreview = !!(opts && opts.allowPreview);   // 首屏那一次: 只用预览渲染, 不等全量
   const mySeq = ++SEARCH_SEQ;
   const t0 = performance.now();
   try {
@@ -3064,7 +3227,19 @@ async function search(){
       //   旧行为: _updateMeta 用 stats 的类别计数显示"已载 17,176 条", 而实际分片
       //   加载失败/拿到陈旧副本 → 过滤全落空 → 用户看到"0 条", 误以为库里没有这条库。
       const need = (CATMAP && CATMAP.byCategory && CATMAP.byCategory[cat]) || [];
-      const bad = need.filter(n => !LOADED_SHARDS.has(n));
+      // ★ 2026-12-06: 首屏用预览片渲染时, 完整分片可能还在后台下载。
+      //   用户要精确结果(输入关键词/主动切库)时必须等它到齐, 否则只搜到前 2000 条
+      //   却显示成"匹配 N 条", 比转圈更糟。首屏那一次(allowPreview)不等, 直接用预览画。
+      if (!allowPreview){
+        const inflight = need.filter(n => INFLIGHT_SHARDS.has(n));
+        if (inflight.length && FULL_READY){
+          _setStatus('正在加载「' + cat + '」完整数据（' + inflight.length + ' 片）…');
+          try { await FULL_READY; } catch(e){}
+          if (mySeq !== SEARCH_SEQ) return;
+        }
+      }
+      const hasPreview = need.some(n => PREVIEW_LOADED[n]);
+      const bad = (allowPreview && hasPreview) ? [] : need.filter(n => !LOADED_SHARDS.has(n));
       if (bad.length){
         _setStatus('「' + cat + '」数据未载入完整（' + bad.length + '/' + need.length
           + ' 片失败），请刷新页面重试' + (bad.length <= 3 ? '：' + bad.join('、') : '') + '。');
@@ -3132,10 +3307,16 @@ async function search(){
     page = 0;
     const dt = (performance.now() - t0).toFixed(0);
     const modeHint = isCodeQuery ? '（按产品代码精确检索）' : '';
-    const scopeHint = (!cat && LOADED_SHARDS.size < MANIFEST.shards.length)
-      ? ' · 已载 ' + LOADED_SHARDS.size + '/' + MANIFEST.shards.length + ' 分片'
-        + (terms.length ? '（后台补全中，稍后自动扩展到全库）' : '（输入关键词或选类别以扩展）')
-      : (CURRENT_SCOPE ? ' · 当前库：' + CURRENT_SCOPE : '');
+    // 预览态提示: 别让用户以为"就这些"
+    const scopeShards = (CURRENT_SCOPE && CATMAP && CATMAP.byCategory && CATMAP.byCategory[CURRENT_SCOPE]) || [];
+    const pvNow = scopeShards.reduce((s, n) => s + (PREVIEW_LOADED[n] || 0), 0);
+    const pvOnly = pvNow > 0 && !scopeShards.every(n => LOADED_SHARDS.has(n));
+    const scopeHint = pvOnly
+      ? ' · 首屏预览 ' + pvNow.toLocaleString() + ' 条（完整库后台下载中，到齐自动刷新）'
+      : (!cat && LOADED_SHARDS.size < MANIFEST.shards.length)
+        ? ' · 已载 ' + LOADED_SHARDS.size + '/' + MANIFEST.shards.length + ' 分片'
+          + (terms.length ? '（后台补全中，稍后自动扩展到全库）' : '（输入关键词或选类别以扩展）')
+        : (CURRENT_SCOPE ? ' · 当前库：' + CURRENT_SCOPE : '');
     _setStatus('匹配 <b>' + FILTERED.length.toLocaleString() + '</b> 条 · 用时 ' + dt + ' ms' + modeHint + scopeHint);
     render();
   } catch(e){
@@ -3337,5 +3518,5 @@ window.addEventListener('DOMContentLoaded', async () => {
       setTimeout(() => { pc.classList.remove('copied'); if (lbl) lbl.textContent = '复制'; }, 1100);
     }).catch(() => {});
   });
-  search();
+  search({ allowPreview: true });   // 首屏: 有预览就直接画, 不等完整分片
 });

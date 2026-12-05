@@ -18,7 +18,22 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css?v=20261129a">
 <!-- 全站访问量统计：本页只计数，数字显示在首页页脚 -->
-<script defer src="https://events.vercount.one/js"></script>
+<!-- ★ 2026-12-06: 这里**不能**用 <script defer src>。该域名走 Cloudflare，国内无代理实测
+     33 秒 ERR_TIMED_OUT；defer 会阻塞 DOMContentLoaded，而本站启动（app.js）挂在
+     DOMContentLoaded 上，等于首屏白转 30 秒以上。改为 window.load 之后再 async 注入，
+     超时发生在首屏渲染之后，与渲染完全解耦。 -->
+<script>
+(function(){
+  window.addEventListener('load', function(){
+    setTimeout(function(){
+      var s = document.createElement('script');
+      s.async = true;
+      s.src = 'https://events.vercount.one/js';
+      document.head.appendChild(s);
+    }, 1500);
+  });
+})();
+</script>
 </head>
 <body>
 <div class="loading" id="loading">
@@ -106,7 +121,7 @@
 <script src="lib/rdkit/RDKit_minimal.js"></script>
 <!-- 版本号强制破缓存: 改了 JS 必须升 v 号, 否则用户仍拿浏览器缓存旧版 -->
 <script src="../quote-store.js?v=1"></script>
-<script src="app.js?v=20261205d"></script>
+<script src="app.js?v=20261206a"></script>
 <script src="structsearch.js?v=20261205d"></script>
 <script>
 // 产物库统计：运行时读取 data/stats.json + data/products.manifest.json，改库后自动更新

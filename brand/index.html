@@ -48,7 +48,20 @@ footer{margin-top:52px;padding-top:20px;border-top:1px solid var(--line);
   color:var(--mute);font-size:12.5px;letter-spacing:.4px}
 </style>
 <!-- 全站访问量统计：本页只计数，数字显示在首页页脚 -->
-<script defer src="https://events.vercount.one/js"></script>
+<!-- ★ 2026-12-06: 不能用 defer —— 该域名走 Cloudflare, 国内无代理实测 33 秒 ERR_TIMED_OUT,
+     defer 阻塞 DOMContentLoaded 会连带拖慢首屏。改为 load 后 async 注入。 -->
+<script>
+(function(){
+  window.addEventListener('load', function(){
+    setTimeout(function(){
+      var s = document.createElement('script');
+      s.async = true;
+      s.src = 'https://events.vercount.one/js';
+      document.head.appendChild(s);
+    }, 1500);
+  });
+})();
+</script>
 </head>
 <body>
 <div class="wrap">
