@@ -54,8 +54,9 @@ def dump_json(path, obj, indent=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--n', type=int, default=DEFAULT_N, help='预览条数（默认 2000）')
-    ap.add_argument('--min-mb', type=float, default=0.0,
-                    help='额外给大于该体积(MB)的分片也做预览；0=只做默认库（避免每片多 1.4MB，仓库已 2.5GB）')
+    ap.add_argument('--min-mb', type=float, default=10.0,
+                    help='给大于该体积(MB)的分片都做预览（默认 10：109 片约 158MB；'
+                         '5-10MB 的分片本身下载只要 1-3 秒，不值当各加 1.45MB）')
     ap.add_argument('--only', nargs='*', help='只处理指定分片名')
     args = ap.parse_args()
 

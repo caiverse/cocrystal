@@ -3015,10 +3015,9 @@ function _loadFullInBackground(def){
     names.forEach(n => INFLIGHT_SHARDS.delete(n));
     FULL_PROGRESS = null;
     _updateMeta();
-    // 数据到齐: 用户没换库、没输关键词、还停在第 1 页时重跑一次, 把预览 2000 条扩到全量。
-    // 已翻到后面的页就不动 —— 重搜会把 page 重置到 0, 等于把人踢回第一页。
-    const q = document.getElementById('search');
-    if (CURRENT_SCOPE === def && (!q || !q.value.trim()) && page === 0) search();
+    // 数据到齐: 用户没换库、还停在第 1 页时重跑一次 —— 把预览 2000 条扩到全量。
+    // 有关键词也要重跑(否则他看到的永远是"预览里那几条"); 已翻页则不动, 免得把人踢回第 1 页。
+    if (CURRENT_SCOPE === def && page === 0) search();
   }).catch((e) => {
     names.forEach(n => INFLIGHT_SHARDS.delete(n));
     FULL_PROGRESS = null;
@@ -3087,9 +3086,33 @@ window.ensureAllLoaded = async function ensureAllLoaded(forceText){
 };
 
 // 加载某个类别涉及的全部分片
+// ★ 2026-12-06: 切库也走预览优先 —— 否则用户从下拉框选一个 22MB 的库, 还是干等完整分片,
+//   生成再多预览片也用不上。装完预览立刻返回, 完整分片交给 _loadFullInBackground。
 async function loadCategory(cat){
   if (!cat || !CATMAP || !CATMAP.byCategory[cat]) return false;
-  const changed = await loadShards(CATMAP.byCategory[cat]);
+  const names = CATMAP.byCategory[cat];
+  if (!FULL_PROGRESS){
+    const pvShard = names.find(n => PREVIEW_MANIFEST && PREVIEW_MANIFEST[n] && !LOADED_SHARDS.has(n));
+    if (pvShard){
+      const pv = PREVIEW_MANIFEST[pvShard];
+      try {
+        _setStatus('正在加载「' + cat + '」预览（' + (pv.n || 0).toLocaleString() + ' 条）…');
+        const pres = await _fetchT('data/preview/' + pv.file + '?v=' + pv.v, 20000);
+        if (pres.ok){
+          const arr = await pres.json();
+          if (_installPreview(pvShard, arr)){
+            CURRENT_SCOPE = cat;
+            _updateMeta();
+            _loadFullInBackground(cat);
+            return true;
+          }
+        }
+      } catch(e){
+        console.warn('[检索] 切库预览失败, 回退全量:', e && e.message);
+      }
+    }
+  }
+  const changed = await loadShards(names);
   CURRENT_SCOPE = cat;
   _updateMeta();
   return changed;
@@ -3121,6 +3144,9 @@ async function load(){
     const pres = await _fetchT('data/preview/manifest.json', 10000);
     if (pres.ok) PREVIEW_MANIFEST = await pres.json();
   } catch(e){ PREVIEW_MANIFEST = null; }
+  // 暴露给控制台排障(哪个库有预览片、分片怎么映射), 只读用途
+  window.PREVIEW_MANIFEST = PREVIEW_MANIFEST;
+  window.__CATMAP = CATMAP;
   if (!MANIFEST || !MANIFEST.shards || !CATMAP || !CATMAP.shardOffsets){ legacy = true; }
 
   TOTAL_COUNT = legacy ? (MANIFEST ? MANIFEST.count : 0) : CATMAP.count;
@@ -3203,8 +3229,8 @@ function _buildCatFilter(){
 
 /* ---------- 检索 ---------- */
 let SEARCH_SEQ = 0;          // 后来者覆盖: 新输入作废旧检索, 不丢帧
-async function search(opts){
-  const allowPreview = !!(opts && opts.allowPreview);   // 首屏那一次: 只用预览渲染, 不等全量
+async function search(){
+  // 首屏/切库是否需要等完整分片, 由"当前库有没有预览片"自动决定(见下面 pvOnly), 不再需要开关参数
   const mySeq = ++SEARCH_SEQ;
   const t0 = performance.now();
   try {
@@ -3227,10 +3253,11 @@ async function search(opts){
       //   旧行为: _updateMeta 用 stats 的类别计数显示"已载 17,176 条", 而实际分片
       //   加载失败/拿到陈旧副本 → 过滤全落空 → 用户看到"0 条", 误以为库里没有这条库。
       const need = (CATMAP && CATMAP.byCategory && CATMAP.byCategory[cat]) || [];
-      // ★ 2026-12-06: 首屏用预览片渲染时, 完整分片可能还在后台下载。
-      //   用户要精确结果(输入关键词/主动切库)时必须等它到齐, 否则只搜到前 2000 条
-      //   却显示成"匹配 N 条", 比转圈更糟。首屏那一次(allowPreview)不等, 直接用预览画。
-      if (!allowPreview){
+      // ★ 2026-12-06: 预览态(该库有预览片、完整分片还在后台下)先渲染预览结果, 不阻塞等 22MB;
+      //   完整数据到齐后 _loadFullInBackground 自动重搜一次补齐。只有**没有预览**时才老实等。
+      const hasPreview = need.some(n => PREVIEW_LOADED[n]);
+      const pvOnly = hasPreview && !need.every(n => LOADED_SHARDS.has(n));
+      if (!pvOnly){
         const inflight = need.filter(n => INFLIGHT_SHARDS.has(n));
         if (inflight.length && FULL_READY){
           _setStatus('正在加载「' + cat + '」完整数据（' + inflight.length + ' 片）…');
@@ -3238,8 +3265,7 @@ async function search(opts){
           if (mySeq !== SEARCH_SEQ) return;
         }
       }
-      const hasPreview = need.some(n => PREVIEW_LOADED[n]);
-      const bad = (allowPreview && hasPreview) ? [] : need.filter(n => !LOADED_SHARDS.has(n));
+      const bad = pvOnly ? [] : need.filter(n => !LOADED_SHARDS.has(n));
       if (bad.length){
         _setStatus('「' + cat + '」数据未载入完整（' + bad.length + '/' + need.length
           + ' 片失败），请刷新页面重试' + (bad.length <= 3 ? '：' + bad.join('、') : '') + '。');
@@ -3518,5 +3544,5 @@ window.addEventListener('DOMContentLoaded', async () => {
       setTimeout(() => { pc.classList.remove('copied'); if (lbl) lbl.textContent = '复制'; }, 1100);
     }).catch(() => {});
   });
-  search({ allowPreview: true });   // 首屏: 有预览就直接画, 不等完整分片
+  search();   // 首屏: 有预览片就直接画, 不等完整分片(由 pvOnly 自动判断)
 });
