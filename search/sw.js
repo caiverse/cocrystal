@@ -8,7 +8,10 @@
 'use strict';
 const CACHE_VER = 11;   // 2026-12-05d: 分片 URL 带内容指纹 ?v=, 缓存键随内容变; 旧 v10 里的陈旧分片必须整批清掉
 const CACHE_NAME = 'cocrystal-shards-v' + CACHE_VER;
-const DATA_RE = /\/data\/(products\.\d+\.json|fp\.\d+\.bin)$/;
+// 只接管 products 分片(带 ?v=<manifest.bytes> 指纹, cache-first 才安全)。
+// fp.*.bin 不接管: 它靠 ETag 重校验(structsearch.js 里 cache:'no-cache'),
+// 交给 SW 做 cache-first 会让相似度检索用上旧指纹库。
+const DATA_RE = /\/data\/(products\.\d+\.json)$/;
 
 self.addEventListener('install', (ev) => {
   self.skipWaiting();

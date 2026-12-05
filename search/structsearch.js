@@ -103,8 +103,9 @@ async function loadFP(){
       if (meta && Array.isArray(meta.counts)) chunkFP = meta.counts;
     }
   } catch(e){ /* 回退单文件 */ }
-  // ★ 2026-12-05d: fp 分片同样是"同名原地改内容", 而 sw.js 对它 cache-first。
-  //   不带指纹 => 用户拿到旧指纹库, 结构检索结果与产物库对不上。
+  // ★ 2026-12-05d: fp 分片同样是"同名原地改内容"。这里**不**交给 Service Worker 缓存,
+  //   而是带 ?v=<计数指纹> 且 cache:'no-cache' 走 ETag 重校验(304 空响应, 22 块代价极小),
+  //   保证指纹库与产物库永远同版本 —— 旧实现 cache-first 会让结构检索结果对不上当前库。
   const fpURL = (ci) => ('data/' + chunkFiles[ci] + (chunkFP[ci] != null ? '?v=' + chunkFP[ci] : ''));
   // 2) 逐块加载, 解析出每块的 每记录位数边界 与 全部位
   const chunkOffs = [];     // 每块: Uint32Array(每记录位区间, 长度 n+1)
@@ -112,7 +113,7 @@ async function loadFP(){
   let totalBits = 0;
   FP_N = 0;
   for (let ci = 0; ci < chunkFiles.length; ci++){
-    const res = await fetch(fpURL(ci), {cache: 'force-cache'});
+    const res = await fetch(fpURL(ci), {cache: 'no-cache'});
     const buf = await res.arrayBuffer();
     const dv = new DataView(buf);
     const n = dv.getUint32(0, true);
