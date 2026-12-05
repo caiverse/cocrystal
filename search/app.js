@@ -2846,11 +2846,25 @@ function _updateMeta(){
  * 旧版一次失败就弹"补全数据失败"把整轮检索废掉 —— 实测 products.41.json 8MB 被 503 命中,
  * 而实测该文件第三次请求耗时 36s, 说明 CDN 抖动可达几十秒, 短退避(350/700/1400ms)扛不住。
  * 改为 5 次重试 + 长退避 1s/2s/4s/8s/16s(累计 31s), 且对 503/429 再加抖动。 */
+/* ★ 2026-12-05d: 分片 URL 必须带"内容指纹"(?v=<字节数>)。
+ * 分片是**同名原地改内容**的: 重建某库、命名修复、删条目都直接覆盖同一个 products.N.json,
+ * 而 Service Worker 对分片是 cache-first(见 sw.js)。URL 不变 => 缓存键不变 =>
+ * 用户会长期拿着旧分片, 表现就是"下拉选了某个库, 匹配 0 条"(旧分片里根本没这个类别)。
+ * manifest.bytes 与 manifest.shards 同序, 内容变了字节数几乎必变, 用它当指纹零额外请求。 */
+function _dataURL(name){
+  try {
+    if (MANIFEST && Array.isArray(MANIFEST.shards) && Array.isArray(MANIFEST.bytes)){
+      const k = MANIFEST.shards.indexOf(name);
+      if (k >= 0 && MANIFEST.bytes[k] != null) return 'data/' + name + '?v=' + MANIFEST.bytes[k];
+    }
+  } catch(e){}
+  return 'data/' + name;
+}
 async function _fetchShardWithRetry(name){
   let lastErr = null;
   for (let attempt = 0; attempt < 6; attempt++){
     try {
-      const r = await fetch('data/' + name, { cache: 'force-cache' });
+      const r = await fetch(_dataURL(name), { cache: 'force-cache' });
       if (r.ok) return r;
       lastErr = new Error('分片 ' + name + ' HTTP ' + r.status);
       if (r.status < 500 && r.status !== 429) throw lastErr;   // 4xx(非429)重试无用, 立即失败
@@ -2866,6 +2880,12 @@ async function _fetchShardWithRetry(name){
 function _installShard(name, arr){
   const off = CATMAP.shardOffsets[name];
   if (typeof off !== 'number') return false;
+  // 装进去的条数与库清单不符 => 这份分片是旧副本(分片被原地重建过, 浏览器/SW 给了旧缓存)。
+  // 只登记不阻断, 由检索入口提示用户强制刷新; 见 search() 里的 stale 分支。
+  const exp = CATMAP.shardCounts ? CATMAP.shardCounts[name] : null;
+  if (typeof exp === 'number' && exp !== arr.length && SHARD_MISMATCH.indexOf(name) < 0){
+    SHARD_MISMATCH.push(name);
+  }
   for (let i = 0; i < arr.length; i++){
     const idx = off + i;
     DATA[idx] = arr[i];
@@ -2880,6 +2900,10 @@ function _installShard(name, arr){
 // 加载指定分片(幂等); 返回是否实际发起请求。
 // ★ 单个分片失败不再整轮报废: 记入 FAILED_SHARDS 继续其余分片, 最后集中二次重试。
 let FAILED_SHARDS = [];
+// 装进去的条数与 CATMAP.shardCounts 不符的分片(旧缓存副本)。检索入口据此提示强制刷新,
+// 避免"下拉选了库 → 匹配 0 条"这种静默错误(2026-12-05d)。
+let SHARD_MISMATCH = [];
+window.SHARD_MISMATCH = SHARD_MISMATCH;
 window.FAILED_SHARDS = FAILED_SHARDS;
 async function loadShards(names, onProgress){
   const todo = names.filter(n => n && !LOADED_SHARDS.has(n));
@@ -3035,6 +3059,24 @@ async function search(){
         _setStatus('正在加载「' + cat + '」数据…');
         await loadCategory(cat);
         if (mySeq !== SEARCH_SEQ) return;
+      }
+      // ★ 2026-12-05d: 分片没装进去时必须明说, 不能静默给出"匹配 0 条"。
+      //   旧行为: _updateMeta 用 stats 的类别计数显示"已载 17,176 条", 而实际分片
+      //   加载失败/拿到陈旧副本 → 过滤全落空 → 用户看到"0 条", 误以为库里没有这条库。
+      const need = (CATMAP && CATMAP.byCategory && CATMAP.byCategory[cat]) || [];
+      const bad = need.filter(n => !LOADED_SHARDS.has(n));
+      if (bad.length){
+        _setStatus('「' + cat + '」数据未载入完整（' + bad.length + '/' + need.length
+          + ' 片失败），请刷新页面重试' + (bad.length <= 3 ? '：' + bad.join('、') : '') + '。');
+        return;
+      }
+      // 记录数与库清单对不上 = 本机缓存里的分片是旧副本(分片被原地重建过)。
+      // 这种情况旧版会安静地给"0 条", 用户只会以为库里没有这个类。必须让他去强制刷新。
+      const stale = need.filter(n => SHARD_MISMATCH.indexOf(n) >= 0);
+      if (stale.length){
+        _setStatus('本机缓存的「' + cat + '」分片与库清单版本不一致（' + stale.join('、')
+          + '），请按 <b>Ctrl+F5</b> 强制刷新后重试。');
+        return;
       }
     } else if (!terms.length){
       // 首屏(cat=默认库)走上面的 if(cat)。这里只可能是用户主动切到"全部分类",

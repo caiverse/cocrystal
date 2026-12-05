@@ -94,20 +94,25 @@ async function loadFP(){
   const t0 = performance.now();
   // 1) 确定分块文件清单(优先切块清单, 否则回退单文件 fp.bin)
   let chunkFiles = ['fp.bin'];
+  let chunkFP = [];         // 每块的缓存指纹(counts[i]) —— 见下方 URL 说明
   try {
     const cm = await fetch('data/fp_chunks.json', {cache: 'no-cache'});
     if (cm.ok){
       const meta = await cm.json();
       if (meta && Array.isArray(meta.chunks) && meta.chunks.length) chunkFiles = meta.chunks;
+      if (meta && Array.isArray(meta.counts)) chunkFP = meta.counts;
     }
   } catch(e){ /* 回退单文件 */ }
+  // ★ 2026-12-05d: fp 分片同样是"同名原地改内容", 而 sw.js 对它 cache-first。
+  //   不带指纹 => 用户拿到旧指纹库, 结构检索结果与产物库对不上。
+  const fpURL = (ci) => ('data/' + chunkFiles[ci] + (chunkFP[ci] != null ? '?v=' + chunkFP[ci] : ''));
   // 2) 逐块加载, 解析出每块的 每记录位数边界 与 全部位
   const chunkOffs = [];     // 每块: Uint32Array(每记录位区间, 长度 n+1)
   const chunkBits = [];     // 每块: Uint16Array(全部位, 拼接)
   let totalBits = 0;
   FP_N = 0;
   for (let ci = 0; ci < chunkFiles.length; ci++){
-    const res = await fetch('data/' + chunkFiles[ci], {cache: 'no-cache'});
+    const res = await fetch(fpURL(ci), {cache: 'force-cache'});
     const buf = await res.arrayBuffer();
     const dv = new DataView(buf);
     const n = dv.getUint32(0, true);
