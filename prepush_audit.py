@@ -204,6 +204,20 @@ def main():
     if not idx_ok:
         fails.append('索引不一致')
 
+    # ★ 2026-12-05 加：manifest.bytes 必须与实际文件大小逐片相等。
+    # 前端分片 URL 用 ?v=<bytes> 做缓存键，bytes 不跟着内容改 ⇒ URL 不变 ⇒ 浏览器/SW 继续吐旧数据，
+    # 症状是"下拉选了库却匹配 0 条"（12-05 已踩过一次）。这类静默失效靠肉眼看不出来，必须机器拦。
+    size_bad = []
+    for k, s in enumerate(man['shards']):
+        real = os.path.getsize(os.path.join(DATA, s))
+        if man['bytes'][k] != real:
+            size_bad.append((s, man['bytes'][k], real))
+    print('分片字节指纹 manifest.bytes 与实际: %s%s'
+          % ('PASS' if not size_bad else 'FAIL',
+             '' if not size_bad else ' (%d 片不符，例: %s)' % (len(size_bad), size_bad[:3])))
+    if size_bad:
+        fails.append('manifest.bytes 与分片实际大小不符 %d 片（缓存键会失效）' % len(size_bad))
+
     # ---- 渲染闸门（2026-11-26 起强制）----
     # 起因: 用户发现卡片上异丙基的键穿过苯并噻唑环, 而当时没有任何自动检查能拦住这种"数据对但画错"的产物。
     # 口径: 待审分片逐片抽样, 用线上同一个渲染器(search/app.js::molToSVG)实渲, 再用独立实现的几何度量判:
