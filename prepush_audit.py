@@ -229,6 +229,25 @@ def main():
             fails.append('缺少 render_gate.js，渲染闸门无法执行')
         else:
             cmd = ['node', gate, '--shards'] + [str(i) for i in shards]
+            # ★ 2026-12-07 修口径: 闸门必须审「本次要上线的那份渲染器」= 推送提交里的 search/app.js。
+            #   旧实现直接吃工作区 search/app.js，一旦别的会话正在把它改成半成品(WIP)，
+            #   别人的中间状态就会被算到本批数据头上（香豆素四路线实测: 工作区 WIP 报 1,431 条不合格,
+            #   同一批数据用 HEAD 版审计 = 0 条）。上线的是 HEAD 版，所以按 HEAD 审才是对的。
+            appjs = None
+            head_src = _git('show', 'HEAD:search/app.js')
+            if head_src:
+                try:
+                    gate_app = os.path.join(REPO, '.git', 'app_gate_head.js')
+                    with open(gate_app, 'w', encoding='utf-8', newline='\n') as f:
+                        f.write('\n'.join(head_src) + '\n')
+                    appjs = gate_app
+                except OSError as e:
+                    print('[渲染闸门] 无法写出 HEAD 版 app.js (%s)，回落工作区版' % e)
+                if _git('diff', '--name-only', 'HEAD', '--', 'search/app.js'):
+                    print('[渲染闸门] 注意: 工作区 search/app.js 有未提交改动(WIP)，'
+                          '闸门改用 HEAD 版审计 —— 上线的是 HEAD 版，口径以此为准')
+            if appjs:
+                cmd += ['--appjs', appjs]
             if a.full_render:
                 cmd.append('--full')
             print('\n[渲染闸门] ' + ' '.join(cmd))
