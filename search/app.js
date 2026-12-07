@@ -18,6 +18,7 @@ window.SIM_MAP = {};     // [结构检索] 记录 id -> 相似度(0..1), 仅相�
 /* ---------- 分片懒加载状态 ---------- */
 let MANIFEST = null;              // products.manifest.json
 let CATMAP = null;                // category_shards.json (类别 -> 分片名)
+let CATMAP_STALE = null;          // {got,want}: 库索引与 stats 总数对不上 = 本地缓存是旧版
 let STATS_GLOBAL = null;          // stats.json
 let LOADED_SHARDS = new Set();    // 已加载分片名
 let TOTAL_COUNT = 0;
@@ -1790,6 +1791,16 @@ function _prpFixLabelGap(blk){
   for (let i = 0; i < nA; i++){
     const s = symOf(i);
     if (s === 'C' || s === 'H' || !s || adj[i].length !== 1) continue;
+    /* ★★ 2026-12-07g 只允许**卤素**端基单独扭转。
+     *   起因: 610,236 条香豆素路线D 全交叉在闸门上 1,065 条不合格, 实测硝基 O–N–O 正好 60.0°
+     *   与 89.0° —— 而正常值 120.0°。120−60=60、120−31=89, 一一对应本行 angles 里的 ±30/±60,
+     *   即"把硝基一个 O 绕 N 转过去"。端基 O 只连一个原子, 绕母原子一转就是在**改键角**:
+     *   · 硝基 O 转 60° → O–N–O 120°→60°, 化学上不可能;
+     *   · 羰基 O 转 10~20° → 离开外角平分线, 后面 _prpSnapCarbonyls 想归位还被 0.40 守卫挡住;
+     *   而键长仍是 1.00、无交叉、无过近, 旧五条判据一条都不响 —— 典型的"合规但化学错"。
+     *   cfb6553 已从 _prpFinalSlipRescue 删过同一招(用户用对照图抓出来的), 这里是漏网的副本。
+     *   保留卤素(F/Cl/Br/I): 它们绕母原子转只改二面角, 不改内角, 正是 CF3 里 F–F 贴住时的解法。 */
+    if ('FClBrI'.indexOf(s) < 0) continue;
     for (const deg of angles) ops.push([{ atoms: new Set([i]), center: adj[i][0], deg }]);
   }
   if (!ops.length) return blk;
@@ -4786,12 +4797,19 @@ function _dataURL(name){
 }
 /* 带超时的 fetch(2026-12-06)。
  * ★ 原实现没有任何超时: TCP 半开时单次 fetch 可以挂几分钟, 再叠加 6 次指数退避
- * (1+2+4+8+16=31s), 用户看到的就是"永远在转圈"。onProgress 用于大分片的字节进度。 */
-async function _fetchT(url, ms, onProgress){
+ * (1+2+4+8+16=31s), 用户看到的就是"永远在转圈"。onProgress 用于大分片的字节进度。
+ * ★ 2026-12-07f 加 cacheMode。原来这里写死 `cache:'force-cache'`, 对**大分片**是对的
+ *   (URL 已带 ?v=<manifest.bytes> 内容指纹, 内容一变 URL 就变, cache-first 安全),
+ *   但对**元数据**(manifest/stats/category_shards/preview 清单)是灾难:
+ *   这三份每次发版都变、URL 不变, force-cache 会把浏览器里旧的那份一直用下去。
+ *   实测后果(2026-12-07 用户截图): 下拉里有新库 PYRC-香豆素…, 但旧的 category_shards
+ *   里没有它的映射 ⇒ 选库静默落到旧库 ⇒ "匹配 0 条" + 页脚还写着旧的总数。
+ *   ⇒ 元数据一律 'no-cache'(每次向服务器用 ETag 验一下, 没变就 304, 几十字节)。 */
+async function _fetchT(url, ms, onProgress, cacheMode){
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetch(url, { cache: 'force-cache', signal: ctl.signal });
+    const r = await fetch(url, { cache: cacheMode || 'force-cache', signal: ctl.signal });
     if (!onProgress || !r.ok || !r.body) return r;
     const total = Number(r.headers.get('content-length')) || 0;
     const reader = r.body.getReader();
@@ -5022,17 +5040,39 @@ async function loadCategory(cat){
   return changed;
 }
 
+/* 旧索引提示条(2026-12-07f)。不阻断使用, 只说清"你现在看的是旧目录"。
+ * 为什么必须显式提示: 旧索引里没有新库的映射 ⇒ 选那个库必然 0 条,
+ * 而旧实现给的是"未找到匹配的产物, 换个关键词试试" —— 用户会以为库里真没有。 */
+function _staleIndexBanner(info){
+  try {
+    if (document.getElementById('staleIdxBar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'staleIdxBar';
+    bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99999;'
+      + 'background:#7a2b2b;color:#fff;font:13px/1.6 -apple-system,"Microsoft YaHei",sans-serif;'
+      + 'padding:8px 46px 8px 16px;box-shadow:0 2px 8px rgba(0,0,0,.35)';
+    bar.innerHTML = '⚠ 本机浏览器里缓存的是<b>旧版库索引</b>（缓存 '
+      + Number(info.got).toLocaleString() + ' 条 / 服务器 ' + Number(info.want).toLocaleString()
+      + ' 条）。新上的库会<strong>搜不到（匹配 0 条）</strong>。请按 <b>Ctrl+F5</b>（或 Shift+刷新）强制刷新一次。';
+    const x = document.createElement('span');
+    x.textContent = '✕';
+    x.style.cssText = 'position:absolute;right:14px;top:6px;cursor:pointer;font-size:15px;opacity:.85';
+    x.onclick = () => bar.remove();
+    bar.appendChild(x);
+    document.body.appendChild(bar);
+  } catch(e){}
+}
+
 async function load(){
   const loadingText = document.getElementById('loading-text');
-
   // 三份轻量元数据: manifest(17KB) + stats(58KB) + category_shards(62KB)
   // ★ 2026-12-06: 这三个请求原来都没有超时, 任一挂住页面就永远停在"正在加载结构引擎…"。
   try {
-    const mres = await _fetchT('data/products.manifest.json', 15000);
+    const mres = await _fetchT('data/products.manifest.json', 15000, null, 'no-cache');
     if (mres.ok) MANIFEST = await mres.json();
   } catch(e){ MANIFEST = null; }
   try {
-    const sres = await _fetchT('data/stats.json', 15000);
+    const sres = await _fetchT('data/stats.json', 15000, null, 'no-cache');
     if (sres.ok) STATS_GLOBAL = await sres.json();
   } catch(e){ STATS_GLOBAL = null; }
   LIBRARY_ORDER = (STATS_GLOBAL && Array.isArray(STATS_GLOBAL.library_order)) ? STATS_GLOBAL.library_order : [];
@@ -5040,18 +5080,28 @@ async function load(){
   // 无映射文件(旧部署)则回退: 一次性全量加载, 行为与旧版一致
   let legacy = false;
   try {
-    const cres = await _fetchT('data/category_shards.json', 15000);
+    const cres = await _fetchT('data/category_shards.json', 15000, null, 'no-cache');
     if (cres.ok) CATMAP = await cres.json();
   } catch(e){ CATMAP = null; }
   // 首屏预览片清单(可选): 缺失或读不到就走原全量逻辑, 不影响功能
   try {
-    const pres = await _fetchT('data/preview/manifest.json', 10000);
+    const pres = await _fetchT('data/preview/manifest.json', 10000, null, 'no-cache');
     if (pres.ok) PREVIEW_MANIFEST = await pres.json();
   } catch(e){ PREVIEW_MANIFEST = null; }
   // 暴露给控制台排障(哪个库有预览片、分片怎么映射), 只读用途
   window.PREVIEW_MANIFEST = PREVIEW_MANIFEST;
   window.__CATMAP = CATMAP;
   if (!MANIFEST || !MANIFEST.shards || !CATMAP || !CATMAP.shardOffsets){ legacy = true; }
+
+  /* ★ 2026-12-07f 陈旧索引自检。
+   *   category_shards 与 stats 是同一版发布的产物, 总数必须相等(总库记录数)。
+   *   不等 ⇒ 浏览器里至少有一份是旧副本 ⇒ 下拉可能出现"有库但没有映射"的新库,
+   *   选它就必然 0 条且没有任何提示(2026-12-07 用户截图就是这个)。
+   *   现在直接把话说清楚, 不让用户自己猜。 */
+  if (!legacy && STATS_GLOBAL && STATS_GLOBAL.total && CATMAP.count !== STATS_GLOBAL.total){
+    CATMAP_STALE = { got: CATMAP.count, want: STATS_GLOBAL.total };
+    _staleIndexBanner(CATMAP_STALE);
+  }
 
   TOTAL_COUNT = legacy ? (MANIFEST ? MANIFEST.count : 0) : CATMAP.count;
   DATA = new Array(TOTAL_COUNT);
@@ -5156,6 +5206,15 @@ async function search(){
       // ★ 2026-12-05d: 分片没装进去时必须明说, 不能静默给出"匹配 0 条"。
       //   旧行为: _updateMeta 用 stats 的类别计数显示"已载 17,176 条", 而实际分片
       //   加载失败/拿到陈旧副本 → 过滤全落空 → 用户看到"0 条", 误以为库里没有这条库。
+      /* ★ 2026-12-07f: 另一半漏洞同理 —— 这个库在本地旧索引里**根本没有映射**时,
+       *   need 会是空数组, 后面的"坏分片"检查也就无从触发, 最后照样静默 0 条。
+       *   先在这里拦一道, 把"缓存旧"和"库里真没有"分开说。 */
+      if (CATMAP && CATMAP.byCategory && !CATMAP.byCategory[cat]){
+        _setStatus('「' + cat + '」不在本机缓存的库索引里（缓存是旧版），所以一条也搜不到。'
+          + '请按 <b>Ctrl+F5</b> 强制刷新后重试。');
+        _staleIndexBanner(CATMAP_STALE || { got: CATMAP.count, want: (STATS_GLOBAL && STATS_GLOBAL.total) || CATMAP.count + 1 });
+        return;
+      }
       const need = (CATMAP && CATMAP.byCategory && CATMAP.byCategory[cat]) || [];
       // ★ 2026-12-06: 预览态(该库有预览片、完整分片还在后台下)先渲染预览结果, 不阻塞等 22MB;
       //   完整数据到齐后 _loadFullInBackground 自动重搜一次补齐。只有**没有预览**时才老实等。
