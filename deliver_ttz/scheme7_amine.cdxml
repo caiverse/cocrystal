@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd">
+
+<CDXML CreationProgram="WorkBuddy (RDKit)" Name="scheme7_amine.cdxml" BondLength="14.2" LineWidth="1.0" LabelFont="4" LabelSize="11">
+ <colortable>
+  <color r="1" g="1" b="1"/>
+  <color r="0" g="0" b="0"/>
+  <color r="1" g="0" b="0"/>
+  <color r="0" g="0.6" b="0"/>
+  <color r="0" g="0" b="1"/>
+  <color r="1" g="1" b="0"/>
+ </colortable>
+ <fonttable>
+  <font id="3" name="SimSun"/>
+  <font id="4" name="Arial"/>
+ </fonttable>
+ <page id="1001" BoundingBox="0 0 540.0 719.75">
+  <t id="1002" p="124.59 66.00" LabelJustification="Left">
+   <s font="3" size="15" face="1">三唑胺作亲核体（一）：</s>
+   <s font="4" size="15" face="1">N-</s>
+   <s font="3" size="15" face="1">酰化与</s>
+   <s font="4" size="15" face="1"> N-</s>
+   <s font="3" size="15" face="1">磺酰化</s>
+  </t>
+  <t id="1003" p="72.90 88.00" LabelJustification="Left">
+   <s font="4" size="10">4-</s>
+   <s font="3" size="10">氨基</s>
+   <s font="4" size="10">-1,2,4-</s>
+   <s font="3" size="10">三唑的</s>
+   <s font="4" size="10"> NH</s>
+   <s font="4" size="10" face="32">2</s>
+   <s font="4" size="10"> </s>
+   <s font="3" size="10">是</s>
+   <s font="4" size="10"> N–N </s>
+   <s font="3" size="10">型（类肼），亲核性强于芳胺；环上</s>
+   <s font="4" size="10"> N </s>
+   <s font="3" size="10">与</s>
+   <s font="4" size="10"> 3-</s>
+   <s font="3" size="10">位</s>
+   <s font="4" size="10"> S </s>
+   <s font="3" size="10">不竞争</s>
+  </t>
+  <t id="1004" p="285.24 179.00" LabelJustification="Left">
+   <s font="4" size="10">DCM, Et</s>
+   <s font="4" size="10" face="32">3</s>
+   <s font="4" size="10">N</s>
+  </t>
+  <t id="1005" p="300.04 193.00" LabelJustification="Left">
+   <s font="4" size="10">0 °C</s>
+  </t>
+  <fragment id="1006" BoundingBox="122.09 177.03 164.64 232.97">
+   <n id="1007" p="153.31 222.97" Element="7"/>
+   <n id="1008" p="147.52 209.96" Element="7"/>
+   <n id="1009" p="154.64 197.62" Element="6"/>
+   <n id="1010" p="145.11 187.03" Element="7"/>
+   <n id="1011" p="132.09 192.82" Element="7"/>
+   <n id="1012" p="133.58 206.99" Element="6"/>
+   <b id="1013" B="1007" E="1008" Order="1" LineWidth="1.0"/>
+   <b id="1014" B="1008" E="1009" Order="1" LineWidth="1.0"/>
+   <b id="1015" B="1009" E="1010" Order="2" LineWidth="1.0"/>
+   <b id="1016" B="1010" E="1011" Order="1" LineWidth="1.0"/>
+   <b id="1017" B="1011" E="1012" Order="2" LineWidth="1.0"/>
+   <b id="1018" B="1012" E="1008" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1019" p="118.92 259.00" LabelJustification="Left">
+   <s font="4" size="10">4-</s>
+   <s font="3" size="10">氨基三唑</s>
+  </t>
+  <t id="1020" p="97.57 273.00" LabelJustification="Left">
+   <s font="4" size="8">CAS 584-13-4, </s>
+   <s font="4" size="8">MW 84.08</s>
+  </t>
+  <fragment id="1021" BoundingBox="201.64 184.31 246.32 225.69">
+   <n id="1022" p="211.64 194.31" Element="6"/>
+   <n id="1023" p="223.98 201.44" Element="6"/>
+   <n id="1024" p="223.98 215.69" Element="8"/>
+   <n id="1025" p="236.32 194.31" Element="17"/>
+   <b id="1026" B="1022" E="1023" Order="1" LineWidth="1.0"/>
+   <b id="1027" B="1023" E="1024" Order="2" LineWidth="1.0"/>
+   <b id="1028" B="1023" E="1025" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1029" p="208.98 259.00" LabelJustification="Left">
+   <s font="3" size="10">乙酰氯</s>
+  </t>
+  <t id="1030" p="200.86 273.00" LabelJustification="Left">
+   <s font="4" size="8">CAS 75-36-5</s>
+  </t>
+  <fragment id="1031" BoundingBox="373.32 168.52 432.62 241.48">
+   <n id="1032" p="383.32 178.52" Element="6"/>
+   <n id="1033" p="393.92 188.05" Element="6"/>
+   <n id="1034" p="407.47 183.64" Element="8"/>
+   <n id="1035" p="390.96 201.99" Element="7"/>
+   <n id="1036" p="401.56 211.52" Element="7"/>
+   <n id="1037" p="400.07 225.69" Element="6"/>
+   <n id="1038" p="413.09 231.48" Element="7"/>
+   <n id="1039" p="422.62 220.89" Element="7"/>
+   <n id="1040" p="415.49 208.55" Element="6"/>
+   <b id="1041" B="1032" E="1033" Order="1" LineWidth="1.0"/>
+   <b id="1042" B="1033" E="1034" Order="2" LineWidth="1.0"/>
+   <b id="1043" B="1033" E="1035" Order="1" LineWidth="1.0"/>
+   <b id="1044" B="1035" E="1036" Order="1" LineWidth="1.0"/>
+   <b id="1045" B="1036" E="1037" Order="1" LineWidth="1.0"/>
+   <b id="1046" B="1037" E="1038" Order="2" LineWidth="1.0"/>
+   <b id="1047" B="1038" E="1039" Order="1" LineWidth="1.0"/>
+   <b id="1048" B="1039" E="1040" Order="2" LineWidth="1.0"/>
+   <b id="1049" B="1040" E="1036" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1050" p="377.70 259.00" LabelJustification="Left">
+   <s font="4" size="10">N-</s>
+   <s font="3" size="10">酰化产物</s>
+  </t>
+  <t id="1051" p="363.52 273.00" LabelJustification="Left">
+   <s font="4" size="8">C</s>
+   <s font="4" size="8" face="32">4</s>
+   <s font="4" size="8">H</s>
+   <s font="4" size="8" face="32">6</s>
+   <s font="4" size="8">N</s>
+   <s font="4" size="8" face="32">4</s>
+   <s font="4" size="8">O</s>
+   <s font="4" size="8">, MW 126.12</s>
+  </t>
+  <t id="1052" p="179.35 209.00" LabelJustification="Left">
+   <s font="4" size="13">+</s>
+  </t>
+  <arrow id="1053" FillType="None" ArrowheadType="Solid" ArrowheadHead="Full" LineWidth="1.3" BoundingBox="262.32 202.00 357.32 208.00" Head3D="357.32 205.00 0" Tail3D="262.32 205.00 0"/>
+  <t id="1054" p="279.21 369.00" LabelJustification="Left">
+   <s font="3" size="10">吡啶</s>
+   <s font="4" size="10">, 0 °C</s>
+  </t>
+  <fragment id="1055" BoundingBox="97.88 367.03 140.43 422.97">
+   <n id="1056" p="129.10 412.97" Element="7"/>
+   <n id="1057" p="123.30 399.96" Element="7"/>
+   <n id="1058" p="130.43 387.62" Element="6"/>
+   <n id="1059" p="120.89 377.03" Element="7"/>
+   <n id="1060" p="107.88 382.82" Element="7"/>
+   <n id="1061" p="109.37 396.99" Element="6"/>
+   <b id="1062" B="1056" E="1057" Order="1" LineWidth="1.0"/>
+   <b id="1063" B="1057" E="1058" Order="1" LineWidth="1.0"/>
+   <b id="1064" B="1058" E="1059" Order="2" LineWidth="1.0"/>
+   <b id="1065" B="1059" E="1060" Order="1" LineWidth="1.0"/>
+   <b id="1066" B="1060" E="1061" Order="2" LineWidth="1.0"/>
+   <b id="1067" B="1061" E="1057" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1068" p="94.71 460.77" LabelJustification="Left">
+   <s font="4" size="10">4-</s>
+   <s font="3" size="10">氨基三唑</s>
+  </t>
+  <t id="1069" p="100.93 474.77" LabelJustification="Left">
+   <s font="4" size="8">MW 84.08</s>
+  </t>
+  <fragment id="1070" BoundingBox="177.43 354.15 238.27 435.85">
+   <n id="1071" p="228.27 425.85" Element="6"/>
+   <n id="1072" p="221.15 413.51" Element="6"/>
+   <n id="1073" p="228.27 401.17" Element="6"/>
+   <n id="1074" p="221.15 388.83" Element="6"/>
+   <n id="1075" p="206.90 388.83" Element="6"/>
+   <n id="1076" p="199.77 376.49" Element="16"/>
+   <n id="1077" p="192.65 364.15" Element="8"/>
+   <n id="1078" p="212.11 369.36" Element="8"/>
+   <n id="1079" p="187.43 383.61" Element="17"/>
+   <n id="1080" p="199.77 401.17" Element="6"/>
+   <n id="1081" p="206.90 413.51" Element="6"/>
+   <b id="1082" B="1071" E="1072" Order="1" LineWidth="1.0"/>
+   <b id="1083" B="1072" E="1073" Order="1" LineWidth="1.0"/>
+   <b id="1084" B="1073" E="1074" Order="2" LineWidth="1.0"/>
+   <b id="1085" B="1074" E="1075" Order="1" LineWidth="1.0"/>
+   <b id="1086" B="1075" E="1076" Order="1" LineWidth="1.0"/>
+   <b id="1087" B="1076" E="1077" Order="2" LineWidth="1.0"/>
+   <b id="1088" B="1076" E="1078" Order="2" LineWidth="1.0"/>
+   <b id="1089" B="1076" E="1079" Order="1" LineWidth="1.0"/>
+   <b id="1090" B="1075" E="1080" Order="2" LineWidth="1.0"/>
+   <b id="1091" B="1080" E="1081" Order="1" LineWidth="1.0"/>
+   <b id="1092" B="1081" E="1072" Order="2" LineWidth="1.0"/>
+  </fragment>
+  <t id="1093" p="177.85 460.77" LabelJustification="Left">
+   <s font="3" size="10">对甲苯磺酰氯</s>
+  </t>
+  <t id="1094" p="184.73 474.77" LabelJustification="Left">
+   <s font="4" size="8">CAS 98-59-9</s>
+  </t>
+  <fragment id="1095" BoundingBox="365.27 337.23 434.39 452.77">
+   <n id="1096" p="410.10 442.77" Element="6"/>
+   <n id="1097" p="410.11 428.52" Element="6"/>
+   <n id="1098" p="422.45 421.40" Element="6"/>
+   <n id="1099" p="422.47 407.15" Element="6"/>
+   <n id="1100" p="410.13 400.02" Element="6"/>
+   <n id="1101" p="410.14 385.77" Element="16"/>
+   <n id="1102" p="424.39 385.78" Element="8"/>
+   <n id="1103" p="395.89 385.75" Element="8"/>
+   <n id="1104" p="410.15 371.52" Element="7"/>
+   <n id="1105" p="397.82 364.38" Element="7"/>
+   <n id="1106" p="396.34 350.21" Element="6"/>
+   <n id="1107" p="382.41 347.23" Element="7"/>
+   <n id="1108" p="375.27 359.57" Element="7"/>
+   <n id="1109" p="384.80 370.17" Element="6"/>
+   <n id="1110" p="397.78 407.13" Element="6"/>
+   <n id="1111" p="397.77 421.38" Element="6"/>
+   <b id="1112" B="1096" E="1097" Order="1" LineWidth="1.0"/>
+   <b id="1113" B="1097" E="1098" Order="1" LineWidth="1.0"/>
+   <b id="1114" B="1098" E="1099" Order="2" LineWidth="1.0"/>
+   <b id="1115" B="1099" E="1100" Order="1" LineWidth="1.0"/>
+   <b id="1116" B="1100" E="1101" Order="1" LineWidth="1.0"/>
+   <b id="1117" B="1101" E="1102" Order="2" LineWidth="1.0"/>
+   <b id="1118" B="1101" E="1103" Order="2" LineWidth="1.0"/>
+   <b id="1119" B="1101" E="1104" Order="1" LineWidth="1.0"/>
+   <b id="1120" B="1104" E="1105" Order="1" LineWidth="1.0"/>
+   <b id="1121" B="1105" E="1106" Order="1" LineWidth="1.0"/>
+   <b id="1122" B="1106" E="1107" Order="2" LineWidth="1.0"/>
+   <b id="1123" B="1107" E="1108" Order="1" LineWidth="1.0"/>
+   <b id="1124" B="1108" E="1109" Order="2" LineWidth="1.0"/>
+   <b id="1125" B="1100" E="1110" Order="2" LineWidth="1.0"/>
+   <b id="1126" B="1110" E="1111" Order="1" LineWidth="1.0"/>
+   <b id="1127" B="1111" E="1097" Order="2" LineWidth="1.0"/>
+   <b id="1128" B="1109" E="1105" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1129" p="369.56 460.77" LabelJustification="Left">
+   <s font="4" size="10">N-</s>
+   <s font="3" size="10">磺酰化产物</s>
+  </t>
+  <t id="1130" p="354.37 474.77" LabelJustification="Left">
+   <s font="4" size="8">C</s>
+   <s font="4" size="8" face="32">9</s>
+   <s font="4" size="8">H</s>
+   <s font="4" size="8" face="32">10</s>
+   <s font="4" size="8">N</s>
+   <s font="4" size="8" face="32">4</s>
+   <s font="4" size="8">O</s>
+   <s font="4" size="8" face="32">2</s>
+   <s font="4" size="8">S</s>
+   <s font="4" size="8">, MW 238.27</s>
+  </t>
+  <t id="1131" p="155.13 399.00" LabelJustification="Left">
+   <s font="4" size="13">+</s>
+  </t>
+  <arrow id="1132" FillType="None" ArrowheadType="Solid" ArrowheadHead="Full" LineWidth="1.3" BoundingBox="254.27 392.00 349.27 398.00" Head3D="349.27 395.00 0" Tail3D="254.27 395.00 0"/>
+  <t id="1133" p="244.00 506.77" LabelJustification="Left">
+   <s font="3" size="13">操作要点</s>
+  </t>
+  <t id="1134" p="98.23 538.77" LabelJustification="Left">
+   <s font="4" size="11">1. </s>
+   <s font="3" size="11">底物</s>
+   <s font="4" size="11"> 1 eq</s>
+   <s font="3" size="11">，酰氯</s>
+   <s font="4" size="11">/</s>
+   <s font="3" size="11">磺酰氯</s>
+   <s font="4" size="11"> 1.05 eq</s>
+   <s font="3" size="11">，碱至少</s>
+   <s font="4" size="11"> 1.2 eq</s>
+   <s font="3" size="11">（中和生成的</s>
+   <s font="4" size="11"> HCl</s>
+   <s font="3" size="11">）</s>
+  </t>
+  <t id="1135" p="138.53 564.77" LabelJustification="Left">
+   <s font="4" size="11">2. 0 °C </s>
+   <s font="3" size="11">滴加，升至室温</s>
+   <s font="4" size="11"> 2-4 h</s>
+   <s font="3" size="11">；加水析出，乙醇重结晶</s>
+  </t>
+  <t id="1136" p="165.49 590.77" LabelJustification="Left">
+   <s font="4" size="11">3. </s>
+   <s font="3" size="11">只上</s>
+   <s font="4" size="11"> N-</s>
+   <s font="3" size="11">酰基</s>
+   <s font="4" size="11">/</s>
+   <s font="3" size="11">磺酰基，不生成环</s>
+   <s font="4" size="11"> N </s>
+   <s font="3" size="11">取代物</s>
+  </t>
+  <t id="1137" p="110.43 616.77" LabelJustification="Left">
+   <s font="3" size="10">分子式按「胺</s>
+   <s font="4" size="10"> + </s>
+   <s font="3" size="10">酰氯</s>
+   <s font="4" size="10"> − HCl</s>
+   <s font="3" size="10">」逐条核验；</s>
+   <s font="4" size="10">N-</s>
+   <s font="3" size="10">酰化</s>
+   <s font="4" size="10"> 214 </s>
+   <s font="3" size="10">条、</s>
+   <s font="4" size="10">N-</s>
+   <s font="3" size="10">磺酰化</s>
+   <s font="4" size="10"> 24 </s>
+   <s font="3" size="10">条</s>
+  </t>
+ </page>
+</CDXML>

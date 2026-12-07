@@ -1,0 +1,96 @@
+{
+  "align": "none",
+  "snap_grid": true,
+  "snap_side_rings": true,
+  "explicit_label_h": true,
+  "tilt": 60,
+  "out": "C:\\Users\\bc\\cocrystal\\deliver_ttz/scheme1_triazole",
+  "title": "三氮唑-3-硫醇中间体 3a / 3b 的合成",
+  "subtitle": "硫代碳酰肼与羧酸回流成环，脱 2 分子 H_2O；R^1 = CH_3 (3a) / H (3b)",
+  "rows": [
+    {
+      "reactants": [
+        {
+          "smiles": "NNC(=S)NN",
+          "caption": "硫代碳酰肼",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "CAS 2231-57-4"
+        },
+        {
+          "smiles": "CC(=O)O",
+          "caption": "乙酸（兼作溶剂）",
+          "pad": [
+            10,
+            10
+          ]
+        }
+      ],
+      "conditions": [
+        "回流, 4 h"
+      ],
+      "products": [
+        {
+          "smiles": "Cc1nnc(S)n1N",
+          "caption": "3a  R^1 = CH_3",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C3H6N4S",
+          "note_tail": ", MW 130.18"
+        }
+      ]
+    },
+    {
+      "reactants": [
+        {
+          "smiles": "NNC(=S)NN",
+          "caption": "硫代碳酰肼",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "CAS 2231-57-4"
+        },
+        {
+          "smiles": "OC=O",
+          "caption": "甲酸",
+          "pad": [
+            10,
+            10
+          ]
+        }
+      ],
+      "conditions": [
+        "回流, 4 h"
+      ],
+      "products": [
+        {
+          "smiles": "Nn1cnnc1S",
+          "caption": "3b  R^1 = H",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C2H4N4S",
+          "note_tail": ", MW 116.15"
+        }
+      ]
+    }
+  ],
+  "workflow": {
+    "title": "操作要点（参照原文 Experimental）",
+    "steps": [
+      "1. 硫代碳酰肼 94.2 mmol 加入羧酸 659 mmol（酸过量兼作溶剂）",
+      "2. 回流搅拌 4 h，TLC 跟踪至原料消失",
+      "3. 冷却，倾入冰水，析出固体；抽滤、冰水洗",
+      "4. 乙醇重结晶，得 3a / 3b（白色至浅黄色固体）"
+    ],
+    "footer": [
+      "3-位为巯基/硫酮互变异构：本库统一按 4H-1,2,4-三唑-3-硫醇 命名与画图"
+    ]
+  }
+}

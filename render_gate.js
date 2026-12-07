@@ -394,12 +394,20 @@ if (typeof molToSVG !== 'function'){ console.error('FATAL: molToSVG 未加载 ('
  *   ② 另一会话用 09:53 的快照出合格证，日志里看不出用的哪版。
  * 两边日志都"PASS"，但合格证对不上要推的东西。这里把指纹打进日志第一屏，
  * 并给出 --require-head：不一致直接 exit 3，别让任何人拿错快照的结论去推。 */
-function _sha1(b){ return crypto.createHash('sha1').update(b).digest('hex'); }
-const APP_SHA = _sha1(fs.readFileSync(APPJS));
+/* 2026-12-07f: 指纹比较前必须先把 CRLF 规范成 LF。
+ *  本仓库 core.autocrlf=true：工作区 app.js 是 CRLF(308,344 B)，git 里存的是 LF(302,892 B)，
+ *  `git show HEAD:search/app.js` 出来的内容不含 \r ⇒ 两侧 sha1 必然不同。
+ *  实测 536–539 那次扫描被这句误报成「⚠ 与 HEAD 不一致」，而文件其实和 HEAD 一模一样；
+ *  若挂 --require-head 更是无条件 exit 3。假警报比没有警报更糟：它会教人忽略这一行。 */
+function _norm(b){
+  return Buffer.from(String(b).replace(/\r\n/g, '\n').replace(/\r/g, '\n'), 'utf8');
+}
+function _sha1(b){ return crypto.createHash('sha1').update(_norm(b)).digest('hex'); }
+const APP_SHA = _sha1(fs.readFileSync(APPJS, 'utf8'));
 let HEAD_SHA = null;
 try {
   const g = require('child_process').execSync('git show HEAD:search/app.js',
-    { cwd: ROOT, maxBuffer: 1 << 28 });
+    { cwd: ROOT, maxBuffer: 1 << 28 }).toString('utf8');
   HEAD_SHA = _sha1(g);
 } catch (e){ HEAD_SHA = null; }
 const APP_IS_HEAD = !!HEAD_SHA && APP_SHA === HEAD_SHA;

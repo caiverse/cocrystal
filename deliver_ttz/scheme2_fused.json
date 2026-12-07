@@ -1,0 +1,89 @@
+{
+  "align": "none",
+  "snap_grid": true,
+  "snap_side_rings": true,
+  "explicit_label_h": true,
+  "tilt": 60,
+  "out": "C:\\Users\\bc\\cocrystal\\deliver_ttz/scheme2_fused",
+  "title": "三唑并[3,4-b][1,3,4]噻二嗪 5a / 5c 的两步成环",
+  "subtitle": "先 S-烷基化（脱 HBr），再分子内脱水关环；R^2 = H (5a) / OH (5c)",
+  "rows": [
+    {
+      "reactants": [
+        {
+          "smiles": "Cc1nnc(S)n1N",
+          "caption": "3a",
+          "pad": [
+            10,
+            10
+          ]
+        },
+        {
+          "smiles": "BrCC(=O)c1ccccc1",
+          "caption": "2-溴苯乙酮",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C8H7BrO",
+          "note_tail": ", MW 199.05",
+          "note_prefix": "CAS 70-11-1, "
+        }
+      ],
+      "conditions": [
+        "H_2O, 回流"
+      ],
+      "products": [
+        {
+          "smiles": "Cc1nnc(SCC(=O)c2ccccc2)n1N",
+          "caption": "4a  S-烷基化中间体",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C11H12N4OS",
+          "note_tail": ", MW 248.31"
+        }
+      ]
+    },
+    {
+      "reactants": [
+        {
+          "smiles": "Cc1nnc(SCC(=O)c2ccccc2)n1N",
+          "caption": "4a",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C11H12N4OS",
+          "note_tail": ", MW 248.31"
+        }
+      ],
+      "conditions": [
+        "EtOH, 回流"
+      ],
+      "products": [
+        {
+          "smiles": "Cc1nnc2n1N=C(c1ccccc1)CS2",
+          "caption": "5a",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C11H10N4S",
+          "note_tail": ", MW 230.30"
+        }
+      ]
+    }
+  ],
+  "workflow": {
+    "title": "操作要点（参照原文 Experimental）",
+    "steps": [
+      "1. 3a 与溴代苯乙酮 1:1 在水中回流，S 亲核取代得 4",
+      "2. 滤集 4，无水乙醇中回流脱水闭环成 5"
+    ],
+    "footer": [
+      "R^2 = OH 时换用 2-溴-1-(4-羟基苯基)乙酮，同样两步得 5c"
+    ]
+  }
+}
