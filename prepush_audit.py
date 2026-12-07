@@ -250,14 +250,67 @@ def main():
                 cmd += ['--appjs', appjs]
             if a.full_render:
                 cmd.append('--full')
-            print('\n[渲染闸门] ' + ' '.join(cmd))
+
+            # ★ 2026-12-07 加并发：单进程实测 53.7 条/秒，60 万条要 3.2 小时。
+            #   pre-push 期间 SSH 上是零数据流，GitHub 早就把连接掐了
+            #   （症状: 钩子 PASS 但远端不动，日志尾部 `Connection to ssh.github.com
+            #   closed by remote host.`）。按分片分组并行，把审计压进 20 分钟级。
+            #   每组一个 node 进程、各写自己的日志文件，最后只汇总判定行。
+            nproc = max(1, min(8, len(shards), os.cpu_count() or 1))
+            if len(shards) <= 1:
+                nproc = 1
+            groups = [shards[i::nproc] for i in range(nproc)]
+            groups = [g for g in groups if g]
+            print('\n[渲染闸门] %d 片 / %d 进程并行 | %s'
+                  % (len(shards), len(groups), ' '.join(cmd)))
+            procs, logs = [], []
             try:
-                rc = subprocess.run(cmd, cwd=REPO).returncode
+                for k, g in enumerate(groups):
+                    sub = cmd + ['--shards'] + [str(i) for i in g]
+                    lg = os.path.join(REPO, '.git', 'gate_p%d.log' % k)
+                    fh = open(lg, 'w', encoding='utf-8')
+                    p = subprocess.Popen(sub, cwd=REPO, stdout=fh, stderr=subprocess.STDOUT)
+                    procs.append((p, fh, g))
+                    logs.append((lg, g))
+                    print('   P%d 片 %s -> %s' % (k, g, os.path.basename(lg)))
             except FileNotFoundError:
+                for _p, fh, _g in procs:
+                    fh.close()
                 fails.append('找不到 node，渲染闸门无法执行（不许绕过）')
             else:
-                if rc != 0:
-                    fails.append('渲染闸门未通过（见上），本批不许上传')
+                bad_groups = []
+                for k, (p, fh, g) in enumerate(procs):
+                    rc = p.wait()
+                    fh.close()
+                    if rc != 0:
+                        bad_groups.append((k, g, rc))
+                # 汇总：逐进程打判定行，失败的把不合格样例摊开
+                bad_idx = {k for k, _g, _rc in bad_groups}
+                for k, (lg, g) in enumerate(logs):
+                    lines = open(lg, encoding='utf-8').read().splitlines()
+                    tot = [x for x in lines if x.startswith('合计:')]
+                    tot = tot[0] if tot else '(无合计行)'
+                    print('   P%d 片%s | %s' % (k, g, tot))
+                    if k in bad_idx:
+                        for x in lines:
+                            if '不合格样例' in x or x.startswith('RENDER GATE') or '零容忍' in x:
+                                print('      ' + x)
+                        # 具体条目逐行摊开，方便按 code 逐条修
+                        grab = False
+                        for x in lines:
+                            if '不合格样例' in x:
+                                grab = True
+                                continue
+                            if grab:
+                                if x.startswith('  ') and len(x) > 4:
+                                    print('      ' + x)
+                                else:
+                                    break
+                if bad_groups:
+                    fails.append('渲染闸门未通过（见上，失败进程: %s），本批不许上传'
+                                 % ', '.join('P%d片%s' % (k, g) for k, g, _ in bad_groups))
+                else:
+                    print('   全部 %d 个进程 RENDER GATE PASS' % len(procs))
 
     # ---- 新库上线闸门（2026-11-28 起强制）----
     # 用户要求: 后续新上的库一律统一展示规范(CCDC 文案、卡片隐藏内部断言字段)。

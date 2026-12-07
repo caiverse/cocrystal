@@ -3157,6 +3157,158 @@ function _prpRebuildFused(pts, rings, adj, inRing){
   return { changed: true, moved, ok: okGrp };
 }
 
+/* 上线闸门的六条判据, 在渲染器内部各用一次: 用来做「最后一道兜底」的取舍。
+ *   交叉=0 / 键长 0.70~2.60 / 非键≥0.40 / 标签净空≥0.42 / 环角≤8°。 */
+function _prpGateQuick(blk){
+  if (!blk) return false;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return false; }
+  const nA = P.nAtoms | 0;
+  if (!(nA > 3)) return false;
+  const xy = _prpXYOf(P); if (!xy) return false;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  if (bonds.length < 3) return false;
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((p,q)=>p-q)[(ds.length/2)|0];
+  if (!(med > 0.2)) return false;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  if (_prpCrossCount(xy, bonds) > 0) return false;
+  if (_prpMinNB(xy, bonds, nA) < 0.40) return false;
+  if (_prpLabelGapInfo(P, xy, med, adj, bonds, 0.41).gap < 0.42) return false;
+  if (Math.max(...ds)/med > 2.60 || Math.min(...ds)/med < 0.70) return false;
+  if (_prpRingAngOf(blk) > 8.0) return false;
+  return true;
+}
+/* ★ 2026-12-07 末端兜底：方正终段会把悬挂环系重新摆回 60° 网格，ortho,ortho′-二取代
+ *   N-芳基（2,6-二乙基苯基 / 2,5-二甲氧基苯基）因此又被顶回母核内酯 O 上，净空卡 0.41。
+ *   方正规则只允许「60° 整数倍转动 + 拉长系链」，这两招都改不了「横向让位」。
+ *   这里在它之后补一道：把整个悬挂环系沿**垂直于挂键**方向刚性平移（挂键掰弯 ≤20°，
+ *   在用户允许的 30° 贴靠内），同时允许沿轴收/放。只接受全部闸门指标达标的候选。
+ *   触发条件：净空 <0.45 或最长键 >2.45 —— 其余分子零成本原样返回。 */
+function _prpFinalSlipRescue(blk){
+  if (!blk) return blk;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0;
+  if (!(nA > 3)) return blk;
+  const xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  if (bonds.length < 3) return blk;
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((p,q)=>p-q)[(ds.length/2)|0];
+  if (!(med > 0.2)) return blk;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const g0 = _prpLabelGapInfo(P, xy, med, adj, bonds, -1);
+  const bmax0 = Math.max(...ds) / med;
+  if (g0.gap >= 0.45 && bmax0 <= 2.45) return blk;      // 没病，原样返回
+  let sysList = [];
+  try { sysList = _prpPendantSystems(adj, nA); } catch(e){ sysList = []; }
+  if (!sysList.length) return blk;
+  const check = (q) => {
+    if (_prpCrossCount(q, bonds) > 0) return null;
+    if (_prpMinNB(q, bonds, nA) < 0.40) return null;
+    const cds = bonds.map(([a,b]) => Math.hypot(q[a][0]-q[b][0], q[a][1]-q[b][1]));
+    const cm = cds.slice().sort((p,q2)=>p-q2)[(cds.length/2)|0] || 1;
+    const mx = Math.max(...cds) / cm, mn = Math.min(...cds) / cm;
+    if (mx > 2.50 || mn < 0.70) return null;
+    const g = _prpLabelGapInfo(P, q, med, adj, bonds, -1).gap;
+    if (g < 0.50) return null;
+    return { gap: g, mx, mn };
+  };
+  const best = [];
+  for (const sys of sysList){
+    const S = sys.S, ipso = sys.ipso;
+    const piv = adj[ipso].find(a => !S.has(a));
+    if (piv === undefined) continue;
+    const ux = xy[ipso][0]-xy[piv][0], uy = xy[ipso][1]-xy[piv][1], ul = Math.hypot(ux, uy);
+    if (!(ul > 1e-6)) continue;
+    const nx = -uy/ul, ny = ux/ul;                       // 垂直单位向量
+    const ax = ux/ul, ay = uy/ul;                        // 轴向单位向量
+    const ks = [0.2, -0.2, 0.35, -0.35, 0.5, -0.5, 0.65, -0.65, 0.8, -0.8];
+    /* 轴向按「目标键长比」直接算位移, 而不是给固定增量: 3.55 倍的游丝键要靠固定步长
+     *   一步步凑, 且一旦某步被判定不达标就整条链路断掉。直接取 1.05~2.3 的目标比更稳。 */
+    const r0 = Math.hypot(xy[ipso][0]-xy[piv][0], xy[ipso][1]-xy[piv][1]) / med;
+    const kxs = [0, 1.05, 1.2, 1.4, 1.7, 2.0, 2.3].map(t => t - r0);
+    for (const kx of kxs) for (const k of ks){
+      const dx = (nx*k + ax*kx) * med, dy = (ny*k + ay*kx) * med;
+      const q = xy.map(p => [p[0], p[1]]);
+      for (const a of S) q[a] = [q[a][0]+dx, q[a][1]+dy];
+      const r = check(q);
+      if (r) best.push({ k, kx, r, q });
+    }
+    /* 收短游丝键时, 邻位大取代基(2,6-二乙基)会撞回母核 —— 单纯往里拉必被 nb 否掉。
+     *   先把这个环系绕支点整转 30°/60°(方正终段允许的 60° 整数倍), 再把系链收到目标长度。 */
+    for (const deg of [-60,-30,30,60]) for (const kx of kxs){
+      if (!kx) continue;
+      const th = deg*Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+      const q = xy.map(p => [p[0], p[1]]);
+      const px = xy[piv][0], py = xy[piv][1];
+      for (const a of S){
+        const vx = xy[a][0]-px, vy = xy[a][1]-py;
+        q[a] = [px + ca*vx - sa*vy + ax*kx*med, py + sa*vx + ca*vy + ay*kx*med];
+      }
+      const r = check(q);
+      if (r) best.push({ k: 0.5 + Math.abs(deg)/120 + Math.abs(kx)*0.2, kx, r, q });
+    }
+  }
+  /* 整环搬不动的两类补招：
+   *  ① 端基卤素/氧单独绕挂点扭转 —— 四氟苯基的邻位 F 与另一芳环边线只有 0.39 时,
+   *     整个环刚性平移完全无效(相对几何不变), 只有把那个 F 自己转开才有解。
+   *  ② 两个环系**同时**搬 —— 夹在中间互相顶住的分子(四氟苯基 × 三甲氧基苯基),
+   *     单独谁都不够, 一起让位才出得来。 */
+  const symAt = k => ((P.atomLines[k]||'').trim().split(/\s+/)[3] || '');
+  for (let i = 0; i < nA; i++){
+    if (adj[i].length !== 1) continue;
+    const sy = symAt(i);
+    if (!sy || sy === 'C' || sy === 'H') continue;
+    for (const deg of [-60,-45,-30,-20,20,30,45,60]){
+      const q = xy.map(p => [p[0], p[1]]);
+      const th = deg*Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+      const px = xy[adj[i][0]][0], py = xy[adj[i][0]][1];
+      const vx = xy[i][0]-px, vy = xy[i][1]-py;
+      q[i] = [px + ca*vx - sa*vy, py + sa*vx + ca*vy];
+      const r = check(q);
+      if (r) best.push({ k: 0.05, kx: 0, r, q });     // k 记小值: 优先于整环搬移
+    }
+  }
+  if (sysList.length >= 2 && sysList.length <= 4){
+    const g = [];
+    for (const sys of sysList){
+      const piv = adj[sys.ipso].find(a => !sys.S.has(a));
+      if (piv === undefined) continue;
+      const ux = xy[sys.ipso][0]-xy[piv][0], uy = xy[sys.ipso][1]-xy[piv][1], ul = Math.hypot(ux,uy);
+      if (!(ul > 1e-6)) continue;
+      const r0s = Math.hypot(xy[sys.ipso][0]-xy[piv][0], xy[sys.ipso][1]-xy[piv][1]) / med;
+      g.push({ S: sys.S, nx: -uy/ul, ny: ux/ul, ax: ux/ul, ay: uy/ul,
+               kxs: [0, 1.3 - r0s, 1.7 - r0s, 2.1 - r0s] });
+    }
+    /* 联动时两端都带轴向目标: 3.45 倍游丝键的分子单靠一端收短会撞回母核,
+     *   必须"这一端收短 + 另一端让位"同时做才有解。 */
+    for (let x = 0; x < g.length; x++) for (let y = x+1; y < g.length; y++)
+      for (const kx1 of g[x].kxs) for (const kx2 of g[y].kxs)
+      for (const k1 of [0,-0.5,-0.35,0.35,0.5]) for (const k2 of [0,-0.5,-0.35,0.35,0.5]){
+        if (!kx1 && !kx2 && !k1 && !k2) continue;
+        const q = xy.map(p => [p[0], p[1]]);
+        for (const a of g[x].S) q[a] = [q[a][0]+(g[x].nx*k1+g[x].ax*kx1)*med, q[a][1]+(g[x].ny*k1+g[x].ay*kx1)*med];
+        for (const a of g[y].S) q[a] = [q[a][0]+(g[y].nx*k2+g[y].ax*kx2)*med, q[a][1]+(g[y].ny*k2+g[y].ay*kx2)*med];
+        const r = check(q);
+        if (r) best.push({ k: Math.abs(k1)+Math.abs(k2)+0.4*(Math.abs(kx1)+Math.abs(kx2)), kx: 0, r, q });
+      }
+  }
+  if (!best.length) return blk;
+  /* 排序：先保「净空≥0.55」这一档，再要位移小（挂键掰得少），再看净空与最长键。 */
+  best.sort((A, B) => {
+    const ra = (A.r.gap >= 0.55 ? 0 : 1), rb = (B.r.gap >= 0.55 ? 0 : 1);
+    if (ra !== rb) return ra - rb;
+    const da = Math.abs(A.k) + Math.abs(A.kx)*0.5, db = Math.abs(B.k) + Math.abs(B.kx)*0.5;
+    if (Math.abs(da-db) > 1e-6) return da - db;
+    if (Math.abs(B.r.gap - A.r.gap) > 1e-6) return B.r.gap - A.r.gap;
+    return A.r.mx - B.r.mx;
+  });
+  const win = best[0];
+  if (win.r.gap <= g0.gap + 0.02) return blk;             // 没实质改善就不动
+  if (globalThis.__PRP_DBG) console.log('[prp] slip rescue: gap', g0.gap.toFixed(3), '->',
+    win.r.gap.toFixed(3), '| k', win.k, 'kx', win.kx, '| bondMax', bmax0.toFixed(2), '->', win.r.mx.toFixed(2));
+  return _prpSetXY(blk, win.q);
+}
 function _prpSquareRings(blk){
   if (!blk) return blk;
   let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
@@ -4476,7 +4628,19 @@ function molToSVG(smiles, _w, _h){
       //   原子手性(楔形键)不在键块这一列, 不受影响。
       /* 骨架方正终段(2026-12-07 用户定则): 整图旋正 + 末端环只做 60° 整数倍转动,
        *   拥挤一律靠拉长系链疏散, 不扭官能团。 */
+      /* ★ 2026-12-07 最后一道兜底: 方正终段「拥挤一律靠拉长系链疏散」会把 2,6-二乙基苯基
+       *   的挂键拉到 3.45 倍(闸门 2.60 判死), 而收短又会撞回母核、无解。
+       *   留一份方正之前的坐标: 方正版过不了闸门就退回它(再过一次滑动兜底), 谁达标用谁。 */
+      const blkPreSquare = blk;
       if (blk){ try { blk = _prpSquareRings(blk); } catch(e){ if (globalThis.__PRP_DBG) console.log('[prp] squareRings failed', e.message); } }
+      if (blk){ try { blk = _prpFinalSlipRescue(blk); } catch(e){} }
+      try {
+        if (blk && !_prpGateQuick(blk) && blkPreSquare){
+          let alt = blkPreSquare;
+          try { alt = _prpFinalSlipRescue(alt); } catch(e){}
+          if (_prpGateQuick(alt)) blk = alt;
+        }
+      } catch(e){}
       if (blk) blk = _prpClearBondStereo(blk);
       if (blk) globalThis.__PRP_LASTBLK = blk;
       let svg0 = null, molFromBlk = null;

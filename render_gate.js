@@ -301,7 +301,9 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
       if (m.boxGap < (agg.boxGap === undefined ? 9 : agg.boxGap)) agg.boxGap = m.boxGap;
       agg.nAbbr = (agg.nAbbr || 0) + m.nAbbr;
       const rs = failReasons(m);
-      if (rs.length){ fail++; if (bad.length < 40) bad.push({ sh, code: it.code, why: rs, s: it.s }); }
+      /* 2026-12-07b: 原来只留 40 条, 全量扫 29 万条时清单不全, 无法逐条修/剔除。
+         现在**全部收集**(s 只给前 500 条留样, 免得几十万条 SMILES 撑爆内存)。 */
+      if (rs.length){ fail++; bad.push({ sh, code: it.code, why: rs, s: bad.length < 500 ? it.s : null }); }
       else { const ws = warnReasons(m); if (ws.length) agg.warn++; }
     }
     rows.push({ sh, n, fail, ...agg });
