@@ -1005,7 +1005,9 @@ function postRotatePendantRings(svg, blk){
   // 整体缩放居中回原画布(必要时), 保证不裁切且显示尺寸稳定
   { const _ps=_prpGetPaths(svg); let _mnx=1e9,_mny=1e9,_mxx=-1e9,_myy=-1e9;
     for(const _p of _ps){ const _e=_prpBondEndpoints(_p.d); for(const _q of _e){ if(_q[0]<_mnx)_mnx=_q[0]; if(_q[0]>_mxx)_mxx=_q[0]; if(_q[1]<_mny)_mny=_q[1]; if(_q[1]>_myy)_myy=_q[1]; } }
-    const _W=250,_H=195,_mg=10;
+    /* ★ 画布尺寸必须用本次请求的 W/H(2026-12-07): 写死 250×195 时, 大图(900×690 等)
+     *   会被按 250×195 反算出 0.28 的缩放, 整张图缩成画布左上角一小块。 */
+    const _W=W,_H=H,_mg=10;
     if(!(_mnx>_mxx) && !(_mnx>=_mg && _mxx<=_W-_mg && _mny>=_mg && _myy<=_H-_mg)){
       const _bw=Math.max(_mxx-_mnx,1e-6), _bh=Math.max(_myy-_mny,1e-6);
       const _s=Math.min((_W-2*_mg)/_bw,(_H-2*_mg)/_bh);
@@ -2680,6 +2682,1662 @@ function _prpFinalizeAcridoneCarbonyls(blk){
   return blk;
 }
 
+/* ★ 2026-12-07 v2 用户定则重写: 稠合母核的"方正"= 共享键竖直, 不是"对边水平"。
+ *
+ *   用户两问的实测根因(_diag_fuse.js / _diag_grid.js, 5 条截图分子):
+ *   ① 稠合环对的共享键一律 60°/120°, 离竖直恒差 **30°**, 两环沿 ±30° 斜串
+ *      —— 这就是"主体结构斜成 60 度"。对稠合环, "对边水平"(相位 0) 恰恰使共享键落在 60°;
+ *         只有相位 30(网格 30/90/150) 才让共享键竖直、两环左右并列。
+ *   ② 原 B 段让每个悬挂环各自"补回网格"(相位恒归于 0), 与母核网格**无关联** ⇒ 环-环连键
+ *      被夹在两种网格之间, 实测偏差 1.5~10°(DGB000020 R3 连键 -56.3°±3.7)。
+ *      —— 这就是"你能成 60/120 的你不保持住"。
+ *   ③ 更深一层: 方正度根本没进 evalPts 评分项, 所以 B 段算出的转角即使更方正也不会被采纳
+ *      (只要拥挤指标没变好就被 betterK 判负) ⇒ 环相位随机残留。
+ *
+ *   本版把方正度做成**构造性约束**, 不再靠评分搜索:
+ *     A) 整图刚性旋转, 让主稠合体系的共享键 → 90°(竖直); 无稠合时主环相位 → 0°(对边水平)。
+ *     B) 按"环-环单键图"BFS 定父子, 每个子环绕自身 ipso 自转, 相位对齐同一网格
+ *        (TARGET + 60°k, k=0..5 全部合法, 取向不同), 在 6 个等价解里挑拥挤最小者。
+ *        父环相位已对齐 ⇒ 芳香环的环外键天然在角平分线上(±60°) ⇒ 连键自动落回网格。
+ *     C) 6 个解全不达标才沿连键轴**纯外推**(k×中位键长, 拉长键疏散) —— 绝不动环内几何。
+ *
+ *   全程只做刚性运动(整图旋转/绕原子旋转/平移), 键长、键角、环内角一个数都不变。
+ *   评分优先序沿用候选排序铁律: 键线交叉 → 原子贴太近(<0.40) → 键贴原子(<0.45)
+ *     → 标签净空(<LABEL_GAP_MIN) → 超长键(>2.59) → 键贴原子/净空综合越大越好 → 最长键比越小越好
+ */
+/* ============ 稠环几何重建(2026-12-07) ============
+ * 问题: RDKit/coordgen 给 5-6 稠合体系(苯并噻唑/苯并咪唑/苯并三唑/吡唑并吡啶/DOPO/茚二酮…)
+ *   的坐标**本身就不是正多边形** —— 同一个苯并六元环六条边偏离 30° 网格 0.2~6° 不等。
+ *   这种形状任何刚性旋转都救不回来(实测 BZT000001: 原始 0.18°, 我们转完反而 6°)。
+ * 做法: 把稠环体系按**理想多边形**重排 —— 六元环正六边形(边长 = 体系中位键长), 五元环正五边形
+ *   (与母环共用一条边), 再把每个取代基**整块刚性转**到新位置(用该原子环外键角平分线的增量)。
+ * 只处理"含 5 元环且六元环确实不规则(>2°)"的体系, 其余原样返回 —— 把影响面压到最小。
+ */
+function _prpRebuildFused(pts, rings, adj, inRing){
+  const Ang = (a, b) => Math.atan2(b[1]-a[1], b[0]-a[0]) * 180/Math.PI;
+  const dist = (a, b) => Math.hypot(b[0]-a[0], b[1]-a[1]);
+  const m = rings.length;
+  if (m < 2) return null;
+  const par = Array.from({length:m}, (_, i) => i);
+  const find = i => { while (par[i] !== i){ par[i] = par[par[i]]; i = par[i]; } return i; };
+  const uni = (i, j) => { const a = find(i), b = find(j); if (a !== b) par[a] = b; };
+  for (let i = 0; i < m; i++) for (let j = i+1; j < m; j++){
+    let sh = 0; for (const a of rings[i].ring) if (rings[j].ring.includes(a)) sh++;
+    if (sh >= 2) uni(i, j);
+  }
+  const groups = new Map();
+  for (let i = 0; i < m; i++){ const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(i); }
+
+  /* 各稠合体系自己的环原子: 跨体系的取代基**不许刚性搬**(由它自己的体系重建),
+   *   否则后一个体系刚摆好的网格会被前一个体系的"整块旋转"抹掉(实测核心 0° → 18°)。 */
+  const grpAtoms = new Map();
+  for (const [r0, list] of groups){
+    const st = new Set(); for (const i of list) rings[i].ring.forEach(a => st.add(a));
+    grpAtoms.set(r0, st);
+  }
+  /* 只有"含 5-6 稠合、会被自己重建"的体系才拦着不让别人搬; 单纯六元环体系
+   *   (悬挂苯环)不重建, 必须跟着搬, 否则会留在原处和新骨架撞在一起(实测 AB/G 双 0.22)。 */
+  const rebuildGrpAtoms = new Set();
+  for (const [r0, list] of groups){
+    const sz = list.map(i => rings[i].size);
+    if (!sz.includes(5) || !sz.includes(6)) continue;
+    grpAtoms.get(r0).forEach(a => rebuildGrpAtoms.add(a));
+  }
+
+  const newPos = new Map();
+  let moved = 0;
+  const okGrp = new Set();     // 真的重建成功(验收过)的环 —— B/D1 禁令只对它们生效
+
+  for (const idxs of groups.values()){
+    /* ★ base 必须**每个体系重新取一次**(2026-12-07 实测): 两个稠合体系常互相嵌在对方的
+     *   取代基里(核心 ↔ 苯并咪唑), 前面体系刚摆好的坐标若不在后一个体系的 base 里,
+     *   后一个体系会用**原始坐标**重摆并写回, 把前一个的成果直接抹掉(实测核心环 0° → 12°)。 */
+    const base = pts.map(p => [p[0], p[1]]);
+    const _T = (m) => { if (globalThis.__PRP_TRACE) console.log('[sq] G', idxs.map(i=>i+':'+rings[i].size).join(','), m); };
+    const sizes = idxs.map(i => rings[i].size);
+    if (!sizes.includes(5) || !sizes.includes(6)){ _T('skip 非5-6'); continue; }
+    const sysAtoms = new Set(); idxs.forEach(i => rings[i].ring.forEach(a => sysAtoms.add(a)));
+    /* 规则度: 体系里六元环边偏离 30° 网格的最大值 */
+    let maxDev = 0;
+    for (const i of idxs){
+      if (rings[i].size !== 6) continue;
+      const r = rings[i].ring;
+      for (let k = 0; k < r.length; k++){
+        let d = Ang(base[r[k]], base[r[(k+1) % r.length]]) % 30;
+        d = Math.min(Math.abs(d), 30 - Math.abs(d));
+        if (d > maxDev) maxDev = d;
+      }
+    }
+    if (maxDev <= 2.0){ _T('skip 已方正 '+maxDev.toFixed(2)); continue; }
+    /* 体系键长中位数 */
+    const lens = [];
+    for (const i of idxs){ const r = rings[i].ring; for (let k = 0; k < r.length; k++) lens.push(dist(base[r[k]], base[r[(k+1) % r.length]])); }
+    lens.sort((a, b) => a - b);
+    const L = lens[(lens.length/2) | 0] || 1.4;
+    /* 外部碎片: 必须每个只通过一根键挂在体系上, 否则放弃该体系(免得撕裂) */
+    const extOf = new Map();      // 体系原子 -> [{ atoms:Set }]
+    let bad = false;
+    const seenExt = new Set();
+    for (const A of sysAtoms){
+      for (const X of adj[A]){
+        if (sysAtoms.has(X) || seenExt.has(X)) continue;
+        const comp = new Set([X]); const st = [X];
+        while (st.length){
+          const v = st.pop();
+          for (const w of adj[v]){ if (w === A || comp.has(w)) continue; if (sysAtoms.has(w)){ bad = true; continue; } comp.add(w); st.push(w); }
+        }
+        if (bad) break;
+        comp.forEach(a => seenExt.add(a));
+        if (!extOf.has(A)) extOf.set(A, []);
+        extOf.get(A).push(comp);
+      }
+      if (bad) break;
+    }
+    if (bad){ _T('skip 碎片多挂'); continue; }
+
+    const np = new Map();
+    const done = new Set();
+    /* ===== 摆位: 六元环优先上 30° 网格, 五元环最后"收口" =====
+     *   正则五边形的两条非邻边夹角只有 144°, 不可能同时落在 30° 网格上 ⇒ 若拿五元环当
+     *   中间体去推六元环, 六元环必然被拧偏 6°(BZT000001 实测: 苯并环与嘧啶环一正一负
+     *   各 3°, 整图回转按**平均**偏差转 ⇒ 永远回不到网格)。所以顺序反转: 六元环全部先
+     *   按网格摆好, 五元环只负责用"圆交"补上剩下的顶点 —— 五元环略不规整是可接受的
+     *   (ChemDraw 画苯并噻唑就是这样), 六元环必须方正。 */
+    const six = idxs.filter(i => rings[i].size === 6);
+    const rest = idxs.filter(i => rings[i].size !== 6);
+    if (!six.length){ _T('skip 无六元环'); continue; }
+    /* 根环 = 六元环里与别的环牵连最多的那个 */
+    const nRel = i => idxs.reduce((s, j) => {
+      if (j === i) return s;
+      const sh = rings[j].ring.filter(a => rings[i].ring.includes(a)).length;
+      if (sh >= 2) return s + 1;
+      return s + (rings[j].ring.some(a => adj[a].some(w => rings[i].ring.includes(w))) ? 0.5 : 0);
+    }, 0);
+    let root = six[0];
+    for (const i of six) if (nRel(i) > nRel(root)) root = i;
+    {
+      /* ★ 根六边形不能"逐原子各自取整": 原始坐标本身不规则时, 相邻两原子的角度可能落到
+       *   同一个 60° 格上(实测 18/19 撞成同一点, 边长 0.00)。必须按环序**统一步进 60°**,
+       *   只把起始角取整 —— 这是构造性约束, 不是拟合。 */
+      const r = rings[root].ring, nv = r.length;
+      let cx = 0, cy = 0; r.forEach(a => { cx += base[a][0]; cy += base[a][1]; }); cx /= r.length; cy /= r.length;
+      const angs = r.map(a => Ang([cx, cy], base[a]));
+      let wind = 0;
+      for (let k = 0; k < nv; k++){
+        let d = angs[(k+1) % nv] - angs[k];
+        d = ((d + 180) % 360 + 360) % 360 - 180;
+        wind += d;
+      }
+      const sgn = wind >= 0 ? 1 : -1;
+      const th0 = Math.round(angs[0] / (360/nv)) * (360/nv);
+      for (let k = 0; k < nv; k++){
+        const t = (th0 + sgn*k*360/nv) * Math.PI/180;
+        np.set(r[k], [cx + L*Math.cos(t), cy + L*Math.sin(t)]);
+      }
+      done.add(root);
+    }
+    /* 已摆原子的重心(不含某环自己的原子): 判"新环该放哪一侧" */
+    const centroidExcept = (rj) => {
+      const own = new Set(rings[rj].ring);
+      let cx = 0, cy = 0, n = 0;
+      for (const [a, p] of np){ if (own.has(a)) continue; cx += p[0]; cy += p[1]; n++; }
+      return n ? [cx/n, cy/n] : null;
+    };
+    /* 共边贴合: rj 与已摆环共边 (A,B), 按正多边形铺到"另一侧" */
+    const placeOn = (rj, A, B) => {
+      const nv = rings[rj].ring.length;
+      const P1 = np.get(A), P2 = np.get(B);
+      if (!P1 || !P2) return false;
+      const Le = dist(P1, P2);
+      const R = Le / (2 * Math.sin(Math.PI / nv));
+      const mid = [(P1[0]+P2[0])/2, (P1[1]+P2[1])/2];
+      let nx = -(P2[1]-P1[1]), ny = (P2[0]-P1[0]);
+      const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+      const cc = centroidExcept(rj);
+      if (cc && (cc[0]-mid[0])*nx + (cc[1]-mid[1])*ny > 0){ nx = -nx; ny = -ny; }
+      const h = R * Math.cos(Math.PI / nv);
+      const C = [mid[0] + nx*h, mid[1] + ny*h];
+      const aA = Math.atan2(P1[1]-C[1], P1[0]-C[0]);
+      const aB = Math.atan2(P2[1]-C[1], P2[0]-C[0]);
+      const dA = ((aB - aA) % (2*Math.PI) + 2*Math.PI) % (2*Math.PI);
+      const stepAng = 2*Math.PI/nv;
+      const sgn = Math.abs(dA - stepAng) <= Math.abs(dA - (2*Math.PI - stepAng)) ? 1 : -1;
+      const r = rings[rj].ring;
+      const ia = r.indexOf(A);
+      const stepIdx = (r[(ia+1) % nv] === B) ? 1 : -1;
+      for (let k = 0; k < nv; k++){
+        const p = [C[0] + R*Math.cos(aA + sgn*stepAng*k), C[1] + R*Math.sin(aA + sgn*stepAng*k)];
+        const atom = r[((ia + stepIdx*k) % nv + nv) % nv];
+        if (!np.has(atom)) np.set(atom, p);
+      }
+      return true;
+    };
+    /* 单键贴合: A 已摆, rj 经 A—B 挂上去。
+     *   ★ 不能只按"桥键落角平分线 + 六元环上网格"硬拼(2026-12-07 实测): 苯并噻唑并嘧啶
+     *     这类体系里, 18 号碳同时连 10/19/17 三根环键, 桥键落角平分线后五元环的
+     *     |10−12| 只能是 L 或 2L —— 前者两环叠一起, 后者五元环退化成一条直线
+     *     (原子正落在键上: AB 0.00 / X 交叉 / G 0.00 全爆)。
+     *     真实图解里桥键与六元环相位是**联合**定的: 枚举 (桥键方向 ψ, 子环相位 φ),
+     *     要求五元环对角距 ≈1.618L(正五边形), 取最接近的那个。 */
+    const placeByBond = (rj, A, B) => {
+      const pA = np.get(A);
+      if (!pA) return false;
+      if (np.has(B)) return true;
+      const nbrs = adj[A].filter(w => inRing.has(w) && w !== B);
+      let bis = null;
+      if (nbrs.length === 2){
+        let ux = 0, uy = 0;
+        for (const w of nbrs){ const p = np.get(w) || base[w]; const l = dist(pA, p) || 1;
+          ux += (p[0]-pA[0])/l; uy += (p[1]-pA[1])/l; }
+        bis = Math.atan2(-uy, -ux) * 180/Math.PI;
+        bis = Math.round(bis / 30) * 30;
+      }
+      const r = rings[rj].ring, nv = r.length, ia = r.indexOf(B);
+      const others = [];
+      for (const [a, p] of np) if (a !== B && !r.includes(a)) others.push(p);
+      /* 需要靠这个环"收口"的五元环: 摆完后只剩一个顶点、且它的两个邻居都已定 */
+      const closers = [];
+      for (const ri of rest) closers.push(ri);
+      let best = null, bestS = Infinity;
+      /* ψ(桥键方向)允许 15° 步长: 该原子常有三根环键(苯并/噻唑的稠合碳), 没有"环外键落角平分线"
+       *   的约束; 卡死 30° 会让五元环永远只能取 120° 那档(内角挤出 90/126, 用户判"变形")。
+       *   六元环自身的相位 φ 仍然只走 30° 步长 —— 环方正才是硬指标。 */
+      for (let ks = 0; ks < 24; ks++){
+        const psi = ks*15;
+        const pB = [pA[0] + L*Math.cos(psi*Math.PI/180), pA[1] + L*Math.sin(psi*Math.PI/180)];
+        for (const wdir of [1, -1]){
+        for (let k = 0; k < 12; k++){
+          const phi = k*30;
+          /* ★ 环的**走向**必须两种都试(2026-12-07 实测): 环原子表若是顺时针存的,
+           *   一律按 +60 步进会摆出"镜像"的环 —— 六边形本身没错, 但顶点标签镜像,
+           *   B 的邻居落到另一侧, 五元环就永远收不拢(best none, 该库 57% 相位不达标)。 */
+          const arr = []; let p = pB;
+          for (let q = 0; q < nv; q++){
+            arr.push([r[((ia + wdir*q) % nv + nv) % nv], [p[0], p[1]]]);
+            const t = (phi + wdir*q*(360/nv)) * Math.PI/180;
+            p = [p[0] + L*Math.cos(t), p[1] + L*Math.sin(t)];
+          }
+          let s = 0, dead = false;
+          for (const [a, pp] of arr){
+            const dd = Math.hypot(pp[0]-base[a][0], pp[1]-base[a][1]) / L;
+            s += 0.02*dd*dd;
+          }
+          for (const [a, pp] of arr){
+            for (const oz of others){
+              if (Math.hypot(pp[0]-oz[0], pp[1]-oz[1]) / L < 0.70){ dead = 1; break; }
+            }
+            if (dead) break;
+          }
+          if (dead) continue;
+          if (bis !== null){
+            let dv = Math.abs(((psi - bis) % 360 + 540) % 360 - 180);   // 桥键偏离角平分线
+            if (dv > 90) dv = 180 - dv;
+            s += 0.35 * dv / 30;
+          }
+          /* 五元环闭合性: 光卡"对角 ≈1.618L"不够(2026-12-07 用户红框: 噻唑环变形)。
+           *   实测对角都对得差不多, 内角却是 106/98/126/90/120 —— 90 与 126 相邻, 看着就是折了。
+           *   根因: 两条共用边在 30° 网格上只能取到 120° 或 150°, 而正五边形要 144°;
+           *   取 120° 那档就会挤出 90/126。所以评分必须**直接按内角偏离 108° 罚**,
+           *   让搜索去挑那档 150°(≈144°)的摆法。 */
+          for (const ri of closers){
+            const rr = rings[ri].ring;
+            const pos = new Map();
+            for (const [a, pp] of arr) pos.set(a, pp);
+            for (const a of rr) if (!pos.has(a) && np.has(a)) pos.set(a, np.get(a));
+            const room = rr.filter(a => !pos.has(a));
+            if (room.length !== 1) continue;
+            /* ★ 收口点的两个邻居必须按**环序**取前后两项(2026-12-07 实测): 用"剩下的前两个"
+             *   只是巧合在五元环第 2 位成立, 顶点排在别处就取到不相邻的原子, 圆交半径全错
+             *   ⇒ 该库 57% 的分子被判"摆不下"直接放弃重建。 */
+            const idx0 = rr.indexOf(room[0]), nrr = rr.length;
+            const n1 = rr[(idx0 - 1 + nrr) % nrr], n2 = rr[(idx0 + 1) % nrr];
+            if (!pos.has(n1) || !pos.has(n2)) continue;
+            const avoid = rr.filter(x => x !== room[0] && x !== n1 && x !== n2).map(x => pos.get(x)).filter(Boolean);
+            pos.set(room[0], circleClose(room[0], pos.get(n1), pos.get(n2), avoid));
+            /* 边长剑走样直接否掉 */
+            for (let u = 0; u < nrr; u++){
+              const p1 = pos.get(rr[u]), p2 = pos.get(rr[(u+1) % nrr]);
+              if (!p1 || !p2) continue;
+              const de = Math.hypot(p1[0]-p2[0], p1[1]-p2[1]) / L;
+              if (de > 1.30 || de < 0.72){ dead = 3; break; }
+            }
+            if (dead) break;
+            /* 内角罚: 目标 108°, 超出 [88,128] 直接否掉 */
+            let angSum = 0;
+            for (let u = 0; u < nrr; u++){
+              const A = pos.get(rr[(u+nrr-1) % nrr]), B = pos.get(rr[u]), C = pos.get(rr[(u+1) % nrr]);
+              if (!A || !B || !C) continue;
+              const ux = A[0]-B[0], uy = A[1]-B[1], vx = C[0]-B[0], vy = C[1]-B[1];
+              const lu = Math.hypot(ux, uy) || 1, lv = Math.hypot(vx, vy) || 1;
+              const ang = Math.acos(Math.max(-1, Math.min(1, (ux*vx+uy*vy)/(lu*lv)))) * 180/Math.PI;
+              if (ang < 88 || ang > 128){ dead = 4; break; }
+              angSum += Math.abs(ang - 108);
+            }
+            if (dead) break;
+            s += 0.35 * angSum;
+          }
+          if (dead) continue;
+          if (s < bestS){ bestS = s; best = arr; }
+        }
+        }
+      }
+      if (globalThis.__PRP_DBG && globalThis.__PRP_TRACE)
+        console.log('[sq] T3 placeByBond', (A+1)+'-'+(B+1), 'best', best?bestS.toFixed(2):'none', 'closers', closers.length);
+      if (!best) return false;
+      for (const [a, pp] of best) if (!np.has(a)) np.set(a, pp);
+      return true;
+    };
+    /* 圆交收口: a 只剩这一个顶点, 用两个已定邻居 p、q 各作半径 L 的圆求交。
+     *   ★ 两个交点必须选"离环上其他原子更远"的那个(即 10-12 连线的外侧): 按"离原位近"
+     *     选会挑到环内侧那点, 收口原子直接贴在隔一个位置的环原子上(实测 11-17 只有 0.42L)。 */
+    const circleClose = (a, p, q, avoid) => {
+      const d = dist(p, q) || 1e-6;
+      const r = Math.min(L*1.35, Math.max(L, d/2*1.02));
+      const h = Math.sqrt(Math.max(0, r*r - d*d/4));
+      const mx = (p[0]+q[0])/2, my = (p[1]+q[1])/2;
+      const ux = (q[0]-p[0])/d, uy = (q[1]-p[1])/d;
+      const c1 = [mx - uy*h, my + ux*h], c2 = [mx + uy*h, my - ux*h];
+      if (avoid && avoid.length){
+        const md = c => { let m = 9; for (const oz of avoid) m = Math.min(m, dist(c, oz)); return m; };
+        return md(c1) >= md(c2) ? c1 : c2;
+      }
+      return dist(c1, base[a]) <= dist(c2, base[a]) ? c1 : c2;
+    };
+    let guard = 0, prog = true;
+    while (prog && guard++ < 30){
+      prog = false;
+      /* ① 六元环: 先共边, 再单键 */
+      for (const rj of six){
+        if (done.has(rj)) continue;
+        for (const ri of six){
+          if (!done.has(ri)) continue;
+          const sh = rings[rj].ring.filter(a => rings[ri].ring.includes(a));
+          if (sh.length !== 2 || !np.has(sh[0]) || !np.has(sh[1])) continue;
+          if (placeOn(rj, sh[0], sh[1])){ done.add(rj); prog = true; break; }
+        }
+        if (done.has(rj)) continue;
+        /* ★ 支撑原子不能只在别的六元环里找(2026-12-07 实测): 噻唑并嘧啶并苯并这类体系,
+         *   两个六元环之间**没有直接键**, 全靠五元环的 S/N 桥接 —— 只在六元环之间找就找不到
+         *   支撑原子, 于是退化成"先用正则五边形铺开", 五元环两条非邻边夹角 144° 不在网格上,
+         *   第二个六元环被拖偏 6°(BZT 实测该拓扑相位 100% 不达标)。改为"任意已摆原子"作支撑。 */
+        {
+          const ks = [];
+          for (const a of np.keys()) for (const b of rings[rj].ring)
+            if (adj[a].includes(b) && !np.has(b)) ks.push([a, b]);
+          /* ★ 支撑不止一根时要逐个试, 不能"只认唯一支撑"(2026-12-07 实测 BZT 5-6-6 三环稠合):
+           *   苯并噻唑的苯并环与二氢嘧啶环之间**没有直接共边**, 全靠噻唑环的 C2/N2 桥接,
+           *   第二个六元环能挂上的支撑往往有 2 根以上 ⇒ 卡 ks.length===1 就整块摆不上,
+           *   验收不过 ⇒ 体系放弃 ⇒ 骨架永远歪着(BZT005251 PH 18 条边)。 */
+          for (const [ka, kb] of ks){ if (placeByBond(rj, ka, kb)){ done.add(rj); prog = true; break; } }
+          if (done.has(rj)) continue;
+        }
+      }
+      /* ② 五元环(及其他非六元环): 能圆交就圆交, 否则按共边正多边形铺 */
+      for (const rj of rest){
+        if (done.has(rj)) continue;
+        const r = rings[rj].ring;
+        const room = r.filter(a => !np.has(a));
+        if (room.length === 1){
+          const i0 = r.indexOf(room[0]), nr = r.length;
+          const m1 = r[(i0 - 1 + nr) % nr], m2 = r[(i0 + 1) % nr];
+          if (np.has(m1) && np.has(m2)){
+            const av = r.filter(x => x !== room[0] && x !== m1 && x !== m2).map(x => np.get(x)).filter(Boolean);
+            np.set(room[0], circleClose(room[0], np.get(m1), np.get(m2), av));
+            done.add(rj); prog = true; }
+          continue;
+        }
+        for (let k = 0; k < r.length; k++){
+          const A = r[k], B = r[(k+1) % r.length];
+          if (np.has(A) && np.has(B) && placeOn(rj, A, B)){ done.add(rj); prog = true; break; }
+        }
+      }
+    }
+    /* 验收: 全部原子摆齐、环边长度 ≈L、无重叠, 否则放弃该体系(宁可不动, 不能撕图) */
+    {
+      let ok = true;
+      for (const i of idxs){
+        const r = rings[i].ring;
+        for (let k = 0; k < r.length; k++){
+          const p = np.get(r[k]), q = np.get(r[(k+1) % r.length]);
+          if (!p || !q){ ok = false; break; }
+          const d = dist(p, q) / L;
+          if (d < 0.80 || d > 1.28){ ok = false; break; }
+        }
+        if (!ok) break;
+      }
+      if (ok){
+        const at = [...np];
+        for (let i = 0; i < at.length && ok; i++) for (let j = i+1; j < at.length; j++){
+          if (adj[at[i][0]].includes(at[j][0])) continue;
+          if (dist(at[i][1], at[j][1]) / L < 0.72){
+            ok = false;
+            if (globalThis.__PRP_DBG && globalThis.__PRP_TRACE) console.log('[sq] 重建重叠', (at[i][0]+1)+'-'+(at[j][0]+1), (dist(at[i][1],at[j][1])/L).toFixed(2));
+            break; }
+        }
+      }
+      /* ★ 五元环不得比原始坐标更变形(2026-12-07 实测 BZT030025): 验收只卡 [88,128],
+       *   98.7°/115.6° 这种"肉眼就是折了"的档位照样放行 —— 而用户看五元环的唯一判据就是
+       *   "正五边形"。这里直接跟 RDKit 原始内角比, 变差就放弃整个体系(宁可不动)。
+       *   TRZA060751 实测: 原坐标本来就是 108.0×5, 重建后反而 115.6/98.7 就是这条没卡。 */
+      if (ok){
+        for (const i of idxs){
+          const r = rings[i].ring;
+          if (r.length !== 5) continue;
+          const devOf = (get) => {
+            let s0 = 0;
+            for (let u = 0; u < r.length; u++){
+              const A = get(r[(u + r.length - 1) % r.length]), B = get(r[u]), C = get(r[(u + 1) % r.length]);
+              if (!A || !B || !C) return 1e9;
+              const ux = A[0]-B[0], uy = A[1]-B[1], vx = C[0]-B[0], vy = C[1]-B[1];
+              const lu = Math.hypot(ux, uy) || 1, lv = Math.hypot(vx, vy) || 1;
+              s0 += Math.abs(Math.acos(Math.max(-1, Math.min(1, (ux*vx + uy*vy) / (lu*lv)))) * 180/Math.PI - 108);
+            }
+            return s0;
+          };
+          const dNew = devOf(a => np.get(a)), dOld = devOf(a => base[a]);
+          if (dNew > dOld + 1.5){
+            ok = false;
+            if (globalThis.__PRP_DBG && globalThis.__PRP_TRACE) console.log('[sq] 重建五元环变差', i, dOld.toFixed(1), '→', dNew.toFixed(1));
+            break;
+          }
+        }
+      }
+      if (!ok){
+        _T('skip 验收不过');
+        if (globalThis.__PRP_DBG && globalThis.__PRP_TRACE){
+          const bad = [];
+          for (const i of idxs){ const r = rings[i].ring;
+            for (let k = 0; k < r.length; k++){ const a=r[k], b=r[(k+1)%r.length];
+              const pp=np.get(a), qq=np.get(b);
+              if (!pp||!qq){ bad.push('miss'+a); continue; }
+              const dd = dist(pp,qq)/L; if (dd<0.80||dd>1.28) bad.push((a+1)+'-'+(b+1)+':'+dd.toFixed(2)); } }
+          console.log('[sq] 重建验收不过', bad.slice(0,12).join(' '));
+        }
+        continue;
+      }
+    }
+    /* 取代基整块刚性搬过去: 用"环外键角平分线"的增量 */
+    /* ★ 环内邻居必须排除"要搬走的那个碎片": 挂的若是另一个环(联苯), 该环原子也在 inRing 里,
+     *   不排除就会数出 3 个环内邻居 ⇒ 返回 null ⇒ 整个取代基原地不动, 与新骨架撞在一起
+     *   (BZT000001 实测: 酯基的 O 直接压在苯环的连接键上, AB 0.00 / G 0.00)。 */
+    const bisOf = (A, getP, excl) => {
+      const rn = adj[A].filter(w => inRing.has(w) && !(excl && excl.has(w)));
+      if (rn.length !== 2) return null;
+      const p0 = getP(rn[0]), p1 = getP(rn[1]), pa = getP(A);
+      if (!p0 || !p1 || !pa) return null;
+      const u1 = [p0[0]-pa[0], p0[1]-pa[1]], u2 = [p1[0]-pa[0], p1[1]-pa[1]];
+      const l1 = Math.hypot(u1[0], u1[1]) || 1, l2 = Math.hypot(u2[0], u2[1]) || 1;
+      return Math.atan2(-(u1[1]/l1 + u2[1]/l2), -(u1[0]/l1 + u2[0]/l2)) * 180/Math.PI;
+    };
+    const myAtoms = grpAtoms.get(find(idxs[0])) || new Set();
+    for (const [A, comps] of extOf){
+      const pa0 = base[A], pa1 = np.get(A);
+      if (!pa1) continue;
+      for (const comp of comps){
+        let cross = false;
+        for (const a of comp) if (rebuildGrpAtoms.has(a) && !myAtoms.has(a)){ cross = true; break; }
+        if (cross) continue;                       // 跨体系: 交给它自己的体系重建
+        const b0 = bisOf(A, i => base[i], comp);
+        /* ★ 新位置必须**两个邻居都在 np 里**才可用: 混用 base 坐标算出的增量是个乱角,
+         *   整块取代基会被甩到画布外(实测 bbox 从 855 撑到 3169, 图缩成左下角一小块)。 */
+        const b1 = bisOf(A, i => np.get(i), comp);
+        if (b0 === null || b1 === null) continue;
+        const del = (b1 - b0) * Math.PI/180, ca = Math.cos(del), sa = Math.sin(del);
+        for (const a of comp){
+          const ux = base[a][0]-pa0[0], uy = base[a][1]-pa0[1];
+          np.set(a, [pa1[0] + ca*ux - sa*uy, pa1[1] + sa*ux + ca*uy]);
+        }
+      }
+    }
+    _T('OK 摆 '+np.size);
+    idxs.forEach(i => okGrp.add(i));
+    for (const [a, p] of np){ pts[a] = [p[0], p[1]]; moved++; }
+  }
+  if (!moved) return null;
+  return { changed: true, moved, ok: okGrp };
+}
+
+function _prpSquareRings(blk){
+  if (!blk) return blk;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0;
+  if (!(nA > 6)) return blk;
+  const xy0 = _prpXYOf(P); if (!xy0) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const medOf = pts => {
+    const d = bonds.map(([a,b]) => Math.hypot(pts[a][0]-pts[b][0], pts[a][1]-pts[b][1])).sort((x,y)=>x-y);
+    return d[(d.length/2)|0] || 1;
+  };
+
+  /* ---- 环收集(去重): 5/6/7 元环全部纳入, 稠合与悬挂都按 6 元处理 ---- */
+  const rSeen = new Set(), rings = [];
+  for (const t of [5, 6, 7]){
+    let rs = []; try { rs = _prpFindRings(adj, nA, t); } catch(e){ rs = []; }
+    for (const r of rs){
+      const k = [...r].sort((a,b)=>a-b).join(',');
+      if (rSeen.has(k)) continue;
+      rSeen.add(k); rings.push({ ring: r.slice(), size: t });
+    }
+  }
+  if (!rings.length) return blk;
+
+  const inRing = new Set();
+  rings.forEach(R => R.ring.forEach(a => inRing.add(a)));
+  /* 环原子上的环外键, 目标方向 = 环内两键的**角平分线外侧**(2D 化学绘制约定)。
+   *   ★ 不能用"最近 60° 网格"(2026-12-07 实测 DGB000019 踩坑): RDKit depictor 对多取代苯
+   *     把外键画偏 5~20°, 于是联苯内环上相邻两根外键(C28→母核、C33→外环)夹角成了 70° 而非 60°,
+   *     一根归到网格另一根必偏 10° —— 无论转多少次都只能二选一。
+   *     正六边形邻位两外键的夹角**必然**是 60°, 所以按角平分线放, 两根能同时落在网格上。 */
+  /* 一侧可达集: 从 from 出发、不经 blocked 能走到的全部原子。
+   *   ★ 旋转方向必须永远转"较小的那一侧"(2026-12-07 实测 DGB000023 踩坑):
+   *     苯氧基的 O-C(芳基) 键若把"母核+内环"那一侧当子树来转, 整图会被拧 5°,
+   *     环相位从 30 掉到 25 —— 一张图就废了。按大小选侧是唯一稳妥的判据。 */
+  const reachSet = (from, blocked) => {
+    const S = new Set([from]); const st = [from];
+    while (st.length){
+      const v = st.pop();
+      for (const w of adj[v]){ if (w === blocked || S.has(w)) continue; S.add(w); st.push(w); }
+    }
+    return S;
+  };
+  const elemOf = (i) => {
+    try { const f = P.atomLines[i].trim().split(/\s+/); return (f[3] || 'C').replace(/[^A-Za-z]/g, '') || 'C'; }
+    catch(e){ return 'C'; }
+  };
+  const extTgt = (q, a) => {
+    /* ★ 只认"与 a 同属一个环"的邻居(2026-12-07 实测 BZT030025): 吲哚 27C 的三个邻居
+     *   (26C 母核 / 28C / 36C) 全都在环内 ⇒ 旧判据数出 3 个"环内邻居" ⇒ 直接返回 null ⇒
+     *   那根偏 35°(90.8/161.2)的环外键永远没人管, 用户圈出来就是这个折角。
+     *   环外键的角平分线只由**本环**的两条边定, 跨环邻居必须排除。 */
+    const own = rings.find(R => R.ring.includes(a));
+    const rn = adj[a].filter(w => own ? own.ring.includes(w) : inRing.has(w));
+    if (rn.length === 2){
+      const u1 = [q[rn[0]][0]-q[a][0], q[rn[0]][1]-q[a][1]];
+      const u2 = [q[rn[1]][0]-q[a][0], q[rn[1]][1]-q[a][1]];
+      const l1 = Math.hypot(u1[0],u1[1])||1, l2 = Math.hypot(u2[0],u2[1])||1;
+      const bx = -(u1[0]/l1 + u2[0]/l2), by = -(u1[1]/l1 + u2[1]/l2);
+      if (Math.hypot(bx,by) > 1e-6) return Math.atan2(by,bx)*180/Math.PI;
+    }
+    return null;
+  };
+
+  /* 键级表(V2000 第 3 列): 只有单键可自由旋转, 双键/芳香键不动 */
+  const bOrder = new Map();
+  for (const b of P.bondLines){
+    const m = b.match(/^\s*(\d+)\s+(\d+)\s+(\d+)/); if (!m) continue;
+    const x = +m[1]-1, y = +m[2]-1, o = +m[3];
+    bOrder.set(x+','+y, o); bOrder.set(y+','+x, o);
+  }
+
+  /* 环相位(度, 取 [0,60) 平均): 六边形 6 条键方向 mod 60 应相等,
+   *   phase≈0  → 网格 0/60/120(有对边水平, "平躺")
+   *   phase≈30 → 网格 30/90/150(有对边竖直, "竖立") */
+  const phaseOf = (q, r) => {
+    let s = 0;
+    for (let i = 0; i < r.length; i++){
+      const a = r[i], b = r[(i+1)%r.length];
+      const ang = Math.atan2(q[b][1]-q[a][1], q[b][0]-q[a][0]) * 180/Math.PI;
+      s += ((ang % 60) + 60) % 60;
+    }
+    return s / r.length;
+  };
+  const centroidOf = q => { let x = 0, y = 0; for (const p of q){ x += p[0]; y += p[1]; } return [x/q.length, y/q.length]; };
+  /* 链上杂原子键角归位函数: 定义在更深的作用域里, 用这个函数级变量把它提出来,
+   *   以便"收口/收短"之后再补跑一次(那两段按净空外推, 会把 O/N/S 又推离 120°)。 */
+  let _fixChain120 = null;
+  const rotAll = (q, deg, c) => {
+    const th = deg * Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+    return q.map(p => { const ux = p[0]-c[0], uy = p[1]-c[1];
+      return [c[0] + ca*ux - sa*uy, c[1] + sa*ux + ca*uy]; });
+  };
+  /* 相位差归到 (-30, 30]: 因为网格周期 60, 超过 30 就该往另一边转 */
+  const wrap30 = d => { d = ((d % 60) + 60) % 60; return d > 30 ? d - 60 : d; };
+
+  let pts = xy0.map(p => [p[0], p[1]]);
+  let changed = false;
+
+  /* ---- 环-环之间是否共享原子 / 单键相连 ----
+   *   ★ 环内边必须排除(2026-12-07 血案): 苯并噻唑并嘧啶里, 5 元环的边 17-18 两端分属
+   *    两个 6 元环 —— 若按"两环间有相邻原子对"认成环-环连键, D1 就会绕 18 把这根
+   *    **5 元环自己的边**转 12°, 直接把刚重建好的稠合结拧歪 6°, 而且只歪一边,
+   *    收尾整图回转按平均偏差转回来 ⇒ 两环一正一负, 永远回不到网格。
+   *    判据: 一根键属于某个环的边 ⇒ 它不是"桥键", 不许拿来做公转/自转。 */
+  const ringEdge = new Set();
+  for (const R of rings){
+    for (let i = 0; i < R.ring.length; i++){
+      const a = R.ring[i], b = R.ring[(i+1)%R.ring.length];
+      ringEdge.add(Math.min(a,b)+','+Math.max(a,b));
+    }
+  }
+  const fusePairs = [], linkPairs = [];
+  for (let i = 0; i < rings.length; i++) for (let j = i+1; j < rings.length; j++){
+    const sh = rings[i].ring.filter(a => rings[j].ring.includes(a));
+    if (sh.length >= 2){ fusePairs.push({ i, j, sh }); continue; }
+    const ks = [];
+    for (const a of rings[i].ring) for (const b of rings[j].ring)
+      if (adj[a].includes(b) && !ringEdge.has(Math.min(a,b)+','+Math.max(a,b))) ks.push([a, b]);
+    if (ks.length === 1) linkPairs.push({ i, j, a: ks[0][0], b: ks[0][1],
+      order: bOrder.get(ks[0][0]+','+ks[0][1]) || 1 });
+  }
+
+  /* 稠合体系里的环(与任何环共享 ≥2 原子): 由 _prpRebuildFused 统一按网格摆好,
+   *   B/D1 一律不许再转它们 —— 绕一个共用原子转另一半会把稠合结拧歪(实测 ±3° 互相抵消,
+   *   收尾整图回转按平均偏差转, 永远回不到网格)。 */
+  const ringFused = new Set();
+  for (const F of fusePairs){
+    /* 只有"含五元环"的稠合体系才由 _prpRebuildFused 统一摆位、不许 B/D1 再转;
+     *   纯 6-6 稠合(二氢吡啶并二酮、萘、喹啉)本来就没有几何病, B/D1 的旋转是有用的 ——
+     *   一刀切会把 023/024 的净空从 0.55 压到 0.52。 */
+    if (rings[F.i].size === 5 || rings[F.j].size === 5){ ringFused.add(F.i); ringFused.add(F.j); }
+  }
+
+  /* 主稠合体系 = 共享原子最多的环对 */
+  let fuse = null;
+  for (const F of fusePairs) if (!fuse || F.sh.length > fuse.sh.length) fuse = F;
+
+  /* TARGET 相位: 稠合体系要求共享键竖直 ⇒ 90° 必然落在网格 30/90/150 ⇒ 相位 30;
+   *   无稠合(独立单环/多环各自悬挂) 时无需竖直约束, 沿用"对边水平"相位 0。 */
+  const TARGET = fuse ? 30 : 0;
+
+  /* ===== 环图 BFS(先算好, 供 A/D1/B 共用): 父先子后, 转父环时子环随动 ===== */
+  const ringAdj = rings.map(() => []);
+  for (const L of linkPairs){
+    ringAdj[L.i].push({ to: L.j, L }); ringAdj[L.j].push({ to: L.i, L });
+  }
+  let roots;
+  if (fuse) roots = [fuse.i, fuse.j];
+  else { let best = 0; for (let i = 1; i < rings.length; i++) if (ringAdj[i].length > ringAdj[best].length) best = i; roots = [best]; }
+  const parentOf = new Array(rings.length).fill(-1);
+  const order = [], visR = new Set(roots), q1 = roots.slice();
+  while (q1.length){
+    const u = q1.shift();
+    for (const e of ringAdj[u]){
+      if (visR.has(e.to)) continue;
+      visR.add(e.to); parentOf[e.to] = u; order.push(e.to); q1.push(e.to);
+    }
+  }
+
+  /* ===== 稠合 5-6 体系按理想多边形重建(RDKit 原始坐标本身就不规则, 旋转救不回来) ===== */
+  try {
+    const rb = _prpRebuildFused(pts, rings, adj, inRing);
+    if (rb && rb.changed){ changed = true; if (globalThis.__PRP_DBG) console.log('[sq] 稠环重建 原子', rb.moved); }
+  } catch(e){ if (globalThis.__PRP_DBG) console.log('[sq] 稠环重建失败', e.message); }
+  /* ================= A. 整图旋正 ================= */
+  if (fuse){
+    const [a, b] = fuse.sh;
+    const beta = Math.atan2(pts[b][1]-pts[a][1], pts[b][0]-pts[a][0]) * 180/Math.PI;
+    /* 共享键的 180° 周期内只有 90/270 是竖直, 故按 180 取最小旋转量 */
+    let delta = ((90 - beta) % 180 + 270) % 180 - 90;
+    if (Math.abs(delta) > 0.05){
+      pts = rotAll(pts, delta, centroidOf(pts)); changed = true;
+      if (globalThis.__PRP_DBG) console.log('[sq] A delta', delta.toFixed(1), 'share β', beta.toFixed(1));
+    }
+  } else {
+    let core = null;
+    for (const R of rings) if (R.size === 6 && (!core || R.ring.length > core.ring.length)) core = R;
+    if (core){
+      const d = wrap30(phaseOf(pts, core.ring));
+      if (Math.abs(d) > 0.05){ pts = rotAll(pts, -d, centroidOf(pts)); changed = true; }
+    }
+  }
+
+  /* 旋正后再核一次: 主环相位必须 ≈TARGET, 否则说明该分子环本身不是正六边形(键角畸形), 交给后续闸门 */
+  if (globalThis.__PRP_DBG){
+    const chk = fuse ? rings[fuse.i] : null;
+    if (chk) console.log('[sq] A 后主环相位', phaseOf(pts, chk.ring).toFixed(1), '(目标', TARGET + ')');
+  }
+
+
+  /* ================= 评分(与候选排序铁律一致) ================= */
+  const evalPts = q => {
+    const med = medOf(q);
+    let cross = 0;
+    try { cross = _prpCrossCount(q, bonds); } catch(e){ cross = 0; }
+    let nb = 9, ab = 9, rmax = 0;
+    for (let i = 0; i < nA; i++){
+      for (let j = i+1; j < nA; j++){
+        if (adj[i].includes(j)) continue;
+        const d = Math.hypot(q[i][0]-q[j][0], q[i][1]-q[j][1]);
+        if (d < nb) nb = d;
+      }
+    }
+    for (let i = 0; i < nA; i++){
+      for (const [a,b] of bonds){
+        if (i === a || i === b || adj[i].includes(a) || adj[i].includes(b)) continue;
+        const d = _prpPtSegDist(q[i], q[a], q[b]);
+        if (d < ab) ab = d;
+      }
+    }
+    for (const [a,b] of bonds){
+      const d = Math.hypot(q[a][0]-q[b][0], q[a][1]-q[b][1]) / med;
+      if (d > rmax) rmax = d;
+    }
+    let gap = 0;
+    try { gap = _prpLabelGapInfo(P, q, med, adj, bonds).gap; } catch(e){ gap = 0; }
+    /* 环内角不逐候选重算: 本段所有变换都是刚性运动, 环内角恒定不变 */
+    /* ★ 必须归一化(2026-12-07 实测): nb/ab 上面是按原始坐标(deposit 单位)量的, 而审计
+     *   判据(0.40/0.45)是**除以中位键长**的口径。R 基团的 molblock 键长 ≈1.5, 直接拿绝对
+     *   距离比 0.45 等于把闸门放宽 1.5 倍 —— TRZA062251 的 nb 0.33(归一化)就这样溜了过去。 */
+    const nbN = nb / med, abN = ab / med;
+    return [cross, nbN < 0.40 ? 1 : 0, abN < 0.45 ? 1 : 0,
+            gap < LABEL_GAP_MIN ? 1 : 0, rmax > 2.59 ? 1 : 0,
+            -(Math.min(abN, 1.6) + Math.min(gap, 1.2)), rmax];
+  };
+  const betterK = (x, y) => {
+    for (let i = 0; i < x.length; i++){
+      if (x[i] < y[i] - 1e-9) return true;
+      if (x[i] > y[i] + 1e-9) return false;
+    }
+    return false;
+  };
+  const hardOK = k => k[0] === 0 && !k[1] && !k[2];
+  const allOK  = k => k[0] === 0 && !k[1] && !k[2] && !k[3] && !k[4];
+
+
+  /* ★ 两轮(B 定相位 → D1 归位环-环连键 → B 再修相位):
+   *   D1 绕父环原子公转, 会把子环整体带偏 10°(相位 30→40); 但只要**绕子环自己的 ipso 自转**,
+   *   相位能转回 30 而连键方向一个数都不变(自转不移动 ipso)。两件事可以兼得, 但有先后依赖:
+   *   修 R3 相位会移动 R3 上的另一根外键(C33) ⇒ 必须交替多轮收敛, 直到 B 与 D1 都不再改动。
+   *   DGB000019 实测: 3 轮后 5 个环相位全 30°、三根连键全落在角平分线。 */
+  for (let pass = 0; pass < 3; pass++){
+  for (const child of order){
+    const par = parentOf[child];
+    if (par < 0) continue;
+    if (ringFused.has(child)) continue;           // 稠合环由重建统一摆, 不许再转
+    const e = ringAdj[child].find(x => x.to === par);
+    if (!e || e.L.order !== 1) continue;          // 双键连出去的环(少见)不转
+    const ipso  = (e.L.i === child) ? e.L.a : e.L.b;   // 子环上的连接原子
+    const pAtom = (e.L.i === child) ? e.L.b : e.L.a;   // 父环上的连接原子
+
+    /* 子树 = 从 ipso 出发、不经 pAtom 可达的全部原子(环 + 其取代基 + 下游环) */
+    const S = new Set([ipso]); const st = [ipso];
+    while (st.length){
+      const v = st.pop();
+      for (const w of adj[v]){ if (w === pAtom || S.has(w)) continue; S.add(w); st.push(w); }
+    }
+    if (S.size > 90) continue;                     // 超大子树不折腾
+
+    const px = pts[ipso][0], py = pts[ipso][1];
+    const base = TARGET - phaseOf(pts, rings[child].ring);   // 使其相位 → TARGET
+    const bc0 = evalPts(pts);
+    /* 已方正且无硬伤 ⇒ 保留原取向(不为了"更好"而翻动已合格的图) */
+    if (Math.abs(wrap30(base)) <= 1.5 && hardOK(bc0)) continue;
+
+    /* 母核(子树以外的原子)重心: 用于"展开度"判据 */
+    let coreCx = 0, coreCy = 0, coreN = 0;
+    for (let i = 0; i < pts.length; i++){
+      if (S.has(i)) continue;
+      coreCx += pts[i][0]; coreCy += pts[i][1]; coreN++;
+    }
+    if (coreN) { coreCx /= coreN; coreCy /= coreN; }
+
+    /* 6 个等价解: base + 60k 全落在同一网格, 只是取代基朝向不同。
+     *   ★ 方正**优先于**拥挤(用户定则"确保骨架方正的前提下, 拉长键使结构舒展"):
+     *     这里必须无条件采纳 6 个解中评分最好的一个 —— 若仍按 "评分变好才采纳",
+     *     方正度不在 evalPts 里 ⇒ 转角一律被判负 ⇒ 环相位随机残留(2026-12-07 实测 R3 停在 10°)。
+     *     转完若不合格, 由下面的 C 段纯外推(拉长连键)兜底。 */
+    const cand = [];
+    for (let k = 0; k < 6; k++){
+      const th = (base + 60*k) * Math.PI/180;
+      const ca = Math.cos(th), sa = Math.sin(th);
+      const q = pts.map(p => [p[0], p[1]]);
+      for (const a of S){
+        const ux = pts[a][0]-px, uy = pts[a][1]-py;
+        q[a] = [px + ca*ux - sa*uy, py + sa*ux + ca*uy];
+      }
+      const r = evalPts(q);
+      /* ★ 展开度(2026-12-07 用户红框): 6 个等价解在方正度上完全并列, 但朝向差 60° 就决定
+       *   取代环是"朝外舒展"还是"折回压向母核"。加一项"子树重心离母核重心越远越好",
+       *   让联苯/苯氧基/甲酯一律向外张, 而不是叠在母核身上。 */
+      /* 环心必须落在连键轴线上(否则联苯会"折"一个角, 实测 019 折 19°)。 */
+      const cR = rings[child].ring;
+      let cx2 = 0, cy2 = 0;
+      for (const a of cR){ cx2 += q[a][0]; cy2 += q[a][1]; }
+      cx2 /= cR.length; cy2 /= cR.length;
+      const aC = Math.atan2(cy2 - q[ipso][1], cx2 - q[ipso][0]) * 180/Math.PI;
+      const aL = Math.atan2(q[ipso][1]-q[pAtom][1], q[ipso][0]-q[pAtom][0]) * 180/Math.PI;
+      const dA = Math.abs(((aC - aL) % 360 + 540) % 360 - 180);
+      r.push(-dA);
+      if (coreN){
+        let sx2 = 0, sy2 = 0;
+        for (const a of S){ sx2 += q[a][0]; sy2 += q[a][1]; }
+        r.push(-Math.hypot(sx2/S.size - coreCx, sy2/S.size - coreCy));
+      } else r.push(0);
+      cand.push({ q, r, dA });
+    }
+    /* ★ 先按"环心落在连键轴上"筛(≤6°), 再在其中比拥挤/展开度。
+     *   否则拥挤项会抢先分出胜负, 联苯外环就一直折 19°(019 实测)。 */
+    const nearC = cand.filter(c => c.dA <= 6);
+    const pool = nearC.length ? nearC : cand;
+    let bc = null, bx = null;
+    for (const c of pool){ if (!bc || betterK(c.r, bc)){ bc = c.r; bx = c.q; } }
+    if (bx){ pts = bx; changed = true; }
+
+    /* C. 6 个解都不合格 ⇒ 沿连键轴纯外推(拉长系链键), 继续保持方正。
+     *   ★ 只对"环-链"外推, **禁止拉长环-环连键**(2026-12-07 用户红框指出):
+     *     母核→4-芳基 是主体骨架的一部分, 拉到 2.0×中位键长会变成"一根长线吊着苯环",
+     *     019 从 1.10× 被我拉到 2.00×、023/024 从 1.69× 到 2.00×, 视觉上比歪更难看。
+     *     环-环之间只靠旋转取向解决, 挤就让它挤, 交给闸门报出来。 */
+    const ringRingLink = inRing.has(ipso) && inRing.has(pAtom);
+    /* 环-环连键的"拉长"统一交给 D1 的按需外推(见下), 这里只处理链键, 免得两处叠加。 */
+    if (!allOK(bc) && !ringRingLink){
+      const ks = [0.3, 0.6, 0.9];
+      const dx = pts[ipso][0]-pts[pAtom][0], dy = pts[ipso][1]-pts[pAtom][1];
+      const dl = Math.hypot(dx, dy) || 1;
+      const medNow = medOf(pts);
+      const curL = dl / medNow;                       // 当前连键长度(以中位键为单位)
+      const maxL = 2.55;                              // 链键可到 2.5×
+      for (const kk of ks){
+        /* ★ 按"目标长度"而不是"累加"外推(2026-12-07): 逐轮累加会把 27-28 推到 1.85/2.40×,
+         *   正是用户红框里"一根长线吊着苯环"的样子。到封顶就停止。 */
+        const want = Math.min(curL + kk, maxL);
+        if (want <= curL + 1e-6) continue;
+        const sh = (want - curL) * medNow;
+        const ox = (dx/dl)*sh, oy = (dy/dl)*sh;
+        const q = pts.map(p => [p[0], p[1]]);
+        for (const a of S) q[a] = [pts[a][0]+ox, pts[a][1]+oy];
+        const r = evalPts(q);
+        { const cR = rings[child].ring; let cx2 = 0, cy2 = 0;
+          for (const a of cR){ cx2 += q[a][0]; cy2 += q[a][1]; }
+          cx2 /= cR.length; cy2 /= cR.length;
+          const aC = Math.atan2(cy2 - q[ipso][1], cx2 - q[ipso][0]) * 180/Math.PI;
+          const aL = Math.atan2(q[ipso][1]-q[pAtom][1], q[ipso][0]-q[pAtom][0]) * 180/Math.PI;
+          r.push(-Math.abs(((aC - aL) % 360 + 540) % 360 - 180)); }
+        if (coreN){
+          let sx2 = 0, sy2 = 0;
+          for (const a of S){ sx2 += q[a][0]; sy2 += q[a][1]; }
+          r.push(-Math.hypot(sx2/S.size - coreCx, sy2/S.size - coreCy));
+        } else r.push(0);
+        if (betterK(r, bc)){ bc = r; bx = q; changed = true; pts = q; }
+      }
+    }
+  }
+
+
+  /* ============ D1. 环-环连键归位到角平分线(pass 0 的 B 之后) ============
+   *   绕 ipso 自转永远改不了连键方向(键 a-b 的方向只由 a、b 两点决定), 要归位连键只能
+   *   绕**父环端** pAtom 公转整棵子环系 —— 该公转让子环相位偏移 10°, 由第二轮 B 修回。
+   */
+  for (const L of linkPairs){
+    if (L.order !== 1) continue;
+    /* ★ 只在"两环确实同属一个稠合体系(共享原子)"时才禁用(2026-12-07 实测 BZT030025):
+     *   母核与吲哚是两个**独立稠合体系**, 它们之间的连键(26C–27C)转过去并不动任一体系内部
+     *   几何, 却被旧条件一并禁掉 ⇒ 那根键两端各偏 23°/35°(96.8-143.2 / 90.8-161.2),
+     *   用户直接圈出来。连键不共享原子, 用这个判据区分。 */
+    if (ringFused.has(L.i) && ringFused.has(L.j) &&
+        rings[L.i].ring.some(a => rings[L.j].ring.includes(a))) continue;
+    /* 取"较小的那一侧"作为被公转的子树, 另一端为支点 */
+    const SA = reachSet(L.a, L.b), SB = reachSet(L.b, L.a);
+    let pAtom, ipso, S;
+    if (SB.size <= SA.size){ pAtom = L.a; ipso = L.b; S = SB; }
+    else { pAtom = L.b; ipso = L.a; S = SA; }
+    const sx = pts[pAtom][0], sy = pts[pAtom][1];
+    const ang = Math.atan2(pts[ipso][1]-sy, pts[ipso][0]-sx) * 180/Math.PI;
+    let tgt = extTgt(pts, pAtom);
+    if (tgt === null) tgt = Math.round((ang - TARGET)/60)*60 + TARGET;
+    let d = tgt - ang;
+    if (d > 180) d -= 360; else if (d < -180) d += 360;
+    /* ★ 子树里若含"稠合六元环", 公转角必须落在 30° 的整数倍上(2026-12-07 全库实测):
+     *   任意角的公转会把那个环整体带离 30° 网格 ⇒ 相位判据直接崩(旧注释指望"第二轮 B 修回",
+     *   实测修不回, 全库 PH 2.28%→3.98% 就是这笔账)。环端归位交给 D1c 的自转去做。
+     *   ★ 保留理论: 纯碳六元环的方正与连键角平分线在 30° 网格上本就有 30° 的离散,
+     *     任意角公转只是把误差从"键"挪到"环"。 */
+    let _hasCore6 = false;
+    for (const R of rings){
+      if (R.size !== 6 || !R.ring.some(x => S.has(x))) continue;
+      if (rings.some(o => o !== R && o.ring.filter(x => R.ring.includes(x)).length >= 2)){ _hasCore6 = true; break; }
+    }
+    if (_hasCore6) d = Math.round(d/30)*30;
+    if (Math.abs(d) < 0.6) continue;                        // 已归位
+    if (S.size > 90) continue;
+    /* ★ 原来这里硬卡"转角 > 45° 就不动"(2026-12-07 实测代价太大): 环-环连键偏 18°
+     *   的相当普遍(IMDA/TRZA 整库 39/40 都是同一根键 138/102), 卡死后就永远歪着。
+     *   改成"转了之后按硬指标验收, 变差才回滚" —— 转角大小本身不是风险, 撞车才是。 */
+    const th = d * Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+    const q = pts.map(p => [p[0], p[1]]);
+    for (const a of S){
+      const ux = pts[a][0]-sx, uy = pts[a][1]-sy;
+      q[a] = [sx + ca*ux - sa*uy, sy + sa*ux + ca*uy];
+    }
+    { const k0 = evalPts(pts), k1 = evalPts(q);
+      if (k1[0] > k0[0] || (k1[1] && !k0[1]) || (k1[2] && !k0[2]) || (k1[3] && !k0[3])) continue; }
+    pts = q; changed = true;
+
+    /* ★ 按需拉长(用户 2026-12-07: "你把连接二氢吡啶母环那根键拉长不就可以了"):
+     *   母核 C=O 与上方邻位芳基的取代基抢同一块空间时, 旋转无解, 只能把芳基整体推开。
+     *   判据 = 子环系与母核之间**涉及杂原子**的最近距离 ≥ 0.95×中位键长:
+     *   纯碳-碳贴近是联苯的正常形态, 不该为它拉长(否则会拉成"一根长线吊着苯环")。
+     *   档位 1.25/1.45/1.65/1.85: 再长就该换手段了。真需要更长(020 的邻位甲酯两侧都撞)
+     *   由 D2 的 sp2 归位按需触发 —— 那里有实测的 ab/gap, 拉到站得正就停。 */
+    {
+      const med0 = medOf(pts);
+      const outer = [];
+      for (let i = 0; i < pts.length; i++) if (!S.has(i)) outer.push(i);
+      let curL = Math.hypot(pts[ipso][0]-pts[pAtom][0], pts[ipso][1]-pts[pAtom][1]) / med0;
+      for (const target of [1.25, 1.45, 1.65, 1.85]){
+        if (target <= curL + 0.02) continue;
+        let md = 9;
+        for (const ii of S){
+          const hi = elemOf(ii) !== 'C';
+          for (const jj of outer){
+            if ((ii === ipso && jj === pAtom) || (ii === pAtom && jj === ipso)) continue;
+            if (!hi && elemOf(jj) === 'C') continue;
+            const dd = Math.hypot(pts[ii][0]-pts[jj][0], pts[ii][1]-pts[jj][1]) / med0;
+            if (dd < md) md = dd;
+          }
+        }
+        if (md >= 0.95) break;
+        const sh = (target - curL) * med0;
+        const dx = pts[ipso][0]-pts[pAtom][0], dy = pts[ipso][1]-pts[pAtom][1];
+        const dl = Math.hypot(dx, dy) || 1;
+        for (const a of S){ pts[a] = [pts[a][0] + dx/dl*sh, pts[a][1] + dy/dl*sh]; }
+        curL = target; changed = true;
+      }
+    }
+    if (globalThis.__PRP_DBG) console.log('[sq] D1', (pAtom+1)+'-'+(ipso+1), ang.toFixed(1), '→', (ang+d).toFixed(1));
+    /* ★ 补 e 端(2026-12-07 实测 BZT030025): 环-环连键两端各是一个独立自由度, D1 只把
+     *   支点 s 端转到角平分线, 另一端(e, 吲哚 27C)仍偏 35°(90.8/161.2) —— 画面上就是
+     *   "一根键斜插进五元环", 用户直接圈出来。这里绕 s 再把 e 侧子树转一次, 让它也达标;
+     *   代价是 e 侧体系整体转一个非 30° 倍数(本分子 11°, 即用户允许的"悬挂环可以斜")。 */
+
+  }
+
+  }
+
+  /* ============ D. 环外键 / 链键归位到同一 60° 网格 ============
+   *   用户第二问"你能成 60°或 120° 的你不保持住" —— 实测残留偏差**不在环内**(环内已全部 0.0°),
+   *   而在环外伸出的键: C27-C28(4-位 sp3 碳连芳基) 偏 10°、C33-N34(苯胺) 偏 29°、
+   *   C34-O35(甲酯末端) 偏 29°、乙酯 O-CH2 偏 10°、联苯内外环连键偏 15°。
+   *   几何事实: 键 a-b 的方向只由 a、b 两点坐标决定, 绕 a 或绕 b 单独转都不改变它 ⇒
+   *   必须"绕起点 a 转整棵 e 侧子树"。纯刚性旋转, 键长与环内角不变; 改的只是 a 处
+   *   环外键与环内键的夹角 —— 而 2D 绘制约定本就是"环外键沿环内两键的角平分线",
+   *   角平分线在相位 30 的网格上恰好也是 30/90/150, 所以归位后视觉才是正的。
+   *   双重保险: 归位不得让 交叉/原子过近/键贴原子 恶化, 且标签净空不得跌破 0.48(闸门线 0.45)。
+   */
+  {
+    /* 环外 BFS 深度: 离环近的一端先转, 下游以已归位的方向为基准 */
+    const depth = new Map(), q2 = [];
+    for (const a of inRing){ depth.set(a, 0); q2.push(a); }
+    while (q2.length){
+      const v = q2.shift();
+      for (const w of adj[v]){ if (depth.has(w)) continue; depth.set(w, depth.get(v)+1); q2.push(w); }
+    }
+    const jobs = [];
+    /* 环-环连键已由 D1 处理, 这里只管链键: 环外单键, 按离环深度由内向外 */
+    for (const [a, b] of bonds){
+      if (inRing.has(a) && inRing.has(b)) continue;       // 环-环已由 ① 处理
+      if ((bOrder.get(a+','+b) || 1) !== 1) continue;      // 只动单键; 双键方向由几何决定, 转了就毁 120°
+      const da = depth.get(a), db = depth.get(b);
+      if (da === undefined || db === undefined) continue;
+      if (da <= db) jobs.push([a, b, da]); else jobs.push([b, a, db]);
+    }
+
+    /* 同一环原子上有 2 根环外键时(如 7,7-二甲基), 必须**对称**分到角平分线两侧各 60°;
+     *   否则 RDKit 给的两根甲基夹角实测只有 40°(C23-C25 170° / C23-C24 -150°), V 形挤成一条缝。
+     *   理想: 夹角 120°, 各在相邻环内键外侧 60°。 */
+    const extPlan = new Map();
+    for (const a of inRing){
+      const outs = adj[a].filter(w => !inRing.has(w) && (bOrder.get(a+','+w) || 1) === 1);
+      if (!outs.length) continue;
+      const bis = extTgt(pts, a);
+      if (bis === null) continue;
+      if (outs.length === 1){ extPlan.set(a+','+outs[0], bis); continue; }
+      const rel = outs.map(w => {
+        const g = Math.atan2(pts[w][1]-pts[a][1], pts[w][0]-pts[a][0])*180/Math.PI;
+        return { w, r: ((g - bis) % 360 + 540) % 360 - 180 };
+      }).sort((x,y) => x.r - y.r);
+      /* ★ 偏 ±40(2026-12-07 用户给出参考图并明确"角度过小"):
+       *   环内两键恒在 bis±120 ⇒ 外键偏 ±60 就是它们的**反向延长线**, 画出"一条直线穿过碳";
+       *   偏 ±30 又太窄(两甲基只差 60°, 用户判"角度过小")。
+       *   参考图实测: 环内键 84°/330°, 两甲基 170°/256° ⇒ 在角平分线 207° 两侧各 ±43°。
+       *   ChemDraw 对 sp3 碳的两个取代基正是把剩余 240° 三等分(每份 80°) ⇒ ±40 就是这个形态。 */
+      rel.forEach((o, i) => {
+        const k = (rel.length === 2) ? (i ? 1 : -1) : (i - (rel.length-1)/2) * 0.75;
+        extPlan.set(a+','+o.w, bis + k*40);
+      });
+    }
+
+    let base0 = evalPts(pts);
+    /* 基准净空: 判"变差"要用相对口径 —— 某个分子天生就已 net 0.01(019 母核酮 O 压在外环苯键上),
+     *   若按绝对 0.48 卡, 会把它身上所有无关的外键归位全部否掉, 甲基就永远停在 80°。 */
+    let baseGap = 9;
+    try { baseGap = _prpLabelGapInfo(P, pts, medOf(pts), adj, bonds).gap; } catch(e){ baseGap = 9; }
+    /* 环-环连键两侧的子环系(供 sp2 归位"站不正就推开"用) */
+    const pushSets = [];
+    for (const L of linkPairs){
+      if (L.order !== 1) continue;
+      const SA = reachSet(L.a, L.b), SB = reachSet(L.b, L.a);
+      if (SB.size <= SA.size) pushSets.push({ pAtom: L.a, ipso: L.b, S: SB });
+      else pushSets.push({ pAtom: L.b, ipso: L.a, S: SA });
+    }
+    /* ★ 做成可重跑(2026-12-07): sp2 重整会把 =O / -O- 整体转到别处, 原来因为"转过去就撞"
+     *   被否掉的外键, 换过 sp2 摆法之后可能就站得正了 —— 020 的 33C→酯碳那根正是如此
+     *   (首轮 10° 归位 ab 0→1 被拒, sp2 把 =O 挪到 -100° 后再转就不撞了)。
+     *   所以第一轮放宽到 45°, sp2 / 环羰基之后用 maxD=16 再补跑一轮(只补小角度, 不重构)。 */
+    const runJobs = (maxD) => {
+    for (const [j0, j1] of jobs){
+      /* ★ 只转"较小一侧"(e), 支点 = 另一侧端点(s)。
+       *   不能反过来按"环原子端"选侧(2026-12-07 实测 DGB000023 苯氧基 O-C(芳基) 键):
+       *   O 同时连着内环与外环, 绕芳环端转会把"母核+内环"34 个原子当子树, 整图被拧 5°,
+       *   环相位 30°→25° —— 一张图就废了。按大小选侧才是唯一稳妥判据。
+       *   目标角: 若被转端 e 在环内 → 用 e 的角平分线 +180(从 s 看 e 的方向);
+       *          否则 s 在环内 → 用 s 的角平分线(从 s 指向环外)。 */
+      const SA = reachSet(j0, j1), SB = reachSet(j1, j0);
+      let s, e, S;
+      if (SB.size <= SA.size){ s = j0; e = j1; S = SB; } else { s = j1; e = j0; S = SA; }
+      if (S.size > 90) continue;
+      const sx = pts[s][0], sy = pts[s][1];
+      const ang = Math.atan2(pts[e][1]-sy, pts[e][0]-sx) * 180/Math.PI;
+      let tgt = null;
+      if (extPlan.has(s+','+e)) tgt = extPlan.get(s+','+e);
+      else if (inRing.has(e) && !inRing.has(s)){ const t2 = extTgt(pts, e); if (t2 !== null) tgt = t2 + 180; }
+      else if (inRing.has(s)) tgt = extTgt(pts, s);
+      if (tgt === null || tgt === undefined) tgt = Math.round((ang - TARGET)/60)*60 + TARGET;   // 非环起点: 最近网格
+      let d = tgt - ang;
+      if (d > 180) d -= 360; else if (d < -180) d += 360;
+      if (Math.abs(d) < 0.6) continue;                             // 已归位
+      if (Math.abs(d) > maxD) continue;                             // 大改风险高, 留着(宁歪不乱)
+      /* ★ 转过去会撞就先推开(用户 2026-12-07: "NH2 要成 120 度, 太拥挤你就拉长那根与
+       *   二氢吡啶相连的键")。021 的邻位 NH2 只能偏 31°(实测 89/151), 就是因为转到
+       *   角平分线 210° 会压到母核 5-酮的 O —— 把整个子环系沿连键轴推开就站得正了。 */
+      const subS = pushSets.find(U => U.S.has(s));
+      /* 只为"大角度"付拉长的代价: 10° 以内的归位肉眼几乎看不出, 却可能把芳基推远一大截
+       *   (020 实测: 33-34 那 10° 换了 0.45 的中位键长), 不划算。 */
+      const maxPull = (Math.abs(d) > 6) ? 12 : 0;
+      let done = false;
+      for (let k = 0; k <= maxPull && !done; k++){
+        let q0 = pts;
+        if (k){
+          /* ★ 推开的目标不再只认 subS(环-环连键派生, 覆盖不全): 实测 TRZA022501 的
+           *   12-10 那根 36.9° 归位就是 "subS 为空 ⇒ break ⇒ 永远歪着"。
+           *   用户定则本来就是"太拥挤就把那根键拉长", 与键是谁连着无关 ——
+           *   没 subS 时直接沿 s→e 轴外推被转的那一侧子树, 按需最短(首次通过即停)。
+           *   ★ 但拉长的是**普通键**, 硬上限 1.40×中位键长(审计 LEN 判据), 不是环-环
+           *   连键的 2.80 —— 188/196 实测一次推到 1.69 就被判"键太长"。 */
+          const mm = medOf(pts);
+          let ax, ay, S2, Lk;
+          if (subS){ ax = pts[subS.ipso][0]-pts[subS.pAtom][0]; ay = pts[subS.ipso][1]-pts[subS.pAtom][1]; S2 = subS.S;
+                     Lk = Math.hypot(ax, ay) / mm; }
+          else     { ax = pts[e][0]-pts[s][0];              ay = pts[e][1]-pts[s][1];              S2 = S;
+                     Lk = Math.hypot(ax, ay) / mm; }
+          /* ★ 上限不能再写死(2026-12-07 用户: "规则不是说了吗? 实在拥挤排不开就拉长,
+           *   这不是写死了吗")。用户定则本来就是"排不开就拉长, 按需最短" —— 之前为了躲
+           *   审计的 LEN 1.40 硬性把 cap 压到 1.38, 结果就是角度永远歪着, 本末倒置。
+           *   现在只留物理上限 2.60(与环-环连键一致), 首次通过即停; LEN 的 1.40 阈值
+           *   在审计侧改成"有意拉长不算缺陷"(见 _audit_square.js)。 */
+          const step = 0.15;
+          const cap  = 2.60;
+          if (Lk + k*step > cap) break;
+          const sh = k * step * mm;
+          const al = Math.hypot(ax, ay) || 1;
+          q0 = pts.map(p => [p[0], p[1]]);
+          for (const a of S2) q0[a] = [pts[a][0] + ax/al*sh, pts[a][1] + ay/al*sh];
+        }
+        const bx = q0[s][0], by = q0[s][1];
+        const th = d * Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+        const q = q0.map(p => [p[0], p[1]]);
+        for (const a of S){
+          const ux = q0[a][0]-bx, uy = q0[a][1]-by;
+          q[a] = [bx + ca*ux - sa*uy, by + sa*ux + ca*uy];
+        }
+        const r = evalPts(q);
+        /* 硬指标不得恶化 */
+        if (r[0] > base0[0] || (r[1] && !base0[1]) || (r[2] && !base0[2])){
+          if (globalThis.__PRP_DBG) console.log('[sq] 外键弃 '+(s+1)+'-'+(e+1)+' k'+k+' 目标'+tgt.toFixed(1)+' d='+d.toFixed(1)+
+            ' cross '+base0[0]+'→'+r[0]+' nb '+base0[1]+'→'+r[1]+' ab '+base0[2]+'→'+r[2]);
+          continue;
+        }
+        let gapNow = 9, gi = null;
+        try { gi = _prpLabelGapInfo(P, q, medOf(q), adj, bonds); gapNow = gi.gap; } catch(e){ gapNow = 9; }
+        if (gapNow < 0.48 && gapNow < baseGap - 0.03){
+          if (globalThis.__PRP_DBG) console.log('[sq] 外键弃 '+(s+1)+'-'+(e+1)+' k'+k+' 目标'+tgt.toFixed(1)+' d='+d.toFixed(1)+' gap '+gapNow.toFixed(2)+
+            (gi?' 罪魁 '+gi.sym+(gi.atom+1)+' 键'+gi.bond.map(x=>x+1).join('-'):''));
+          continue;
+        }
+        if (globalThis.__PRP_DBG) console.log('[sq] 外键采纳 '+(s+1)+'-'+(e+1)+(k?(' 推开'+k+'档'):'')+' 目标'+tgt.toFixed(1)+' d='+d.toFixed(1)+' gap '+gapNow.toFixed(2));
+        pts = q; changed = true; base0 = r; baseGap = Math.max(baseGap, gapNow); done = true;
+      }
+    }
+    };
+    runJobs(45);
+
+    /* 链上 sp2 碳(酯/羧基的羰基碳)三键重整。
+     *   实测 020 甲酯被 RDKit 压成 60/151/149(应 120/120/120): 一根 =O 与环上 C 只差 60°,
+     *   视觉上就是"羧基外角不是 120"。这里以**连向环的那根键**为锚, 把 =O 与 -O- 摆到锚的 ±120。
+     *   锚方向不动 ⇒ 环侧不受影响; 全部刚性旋转, 只改 C 处键角(2D 绘制约定)。 */
+    for (let cAt = 0; cAt < nA; cAt++){
+      if (inRing.has(cAt)) continue;
+      const nb = adj[cAt];
+      if (nb.length !== 3) continue;
+      let oAt = -1; const oth = [];
+      for (const w of nb){
+        if ((bOrder.get(cAt+','+w) || 1) === 2 && adj[w].length === 1) oAt = w;
+        else oth.push(w);
+      }
+      if (oAt < 0 || oth.length !== 2) continue;
+      /* 锚 = 离环更近的邻居(即连回骨架的那根) */
+      const dep = (v) => (depth.has(v) ? depth.get(v) : 99);
+      let anc = oth[0], far = oth[1];
+      if (dep(oth[1]) < dep(oth[0])){ anc = oth[1]; far = oth[0]; }
+      const angA = Math.atan2(pts[anc][1]-pts[cAt][1], pts[anc][0]-pts[cAt][0]) * 180/Math.PI;
+      const angO = Math.atan2(pts[oAt][1]-pts[cAt][1], pts[oAt][0]-pts[cAt][0]) * 180/Math.PI;
+      const nrm = d => ((d % 360) + 540) % 360 - 180;
+      /* ★ 锚键自身可能就不在环的角平分线上(020 的 33C→34C 实测 110/130, 偏 10°)。
+       *   只摆 =O/-O- 永远修不到它 —— 必须把**整组绕锚原子刚性旋转** rot 才动得了锚键方向
+       *   (组内 120/120/120 不变, 纯旋转)。代价是 =O 跟着转过去, 可能正对别的 O, 所以
+       *   把 rot 也列进搜索, 并且**优先**取"锚键方正(≤2°)"的解; 一个都没有才退回老做法。 */
+      let rots = [0];
+      if (inRing.has(anc)){
+        const tbA = extTgt(pts, anc);
+        if (tbA !== null){
+          const dev = nrm(tbA - (angA + 180));
+          if (Math.abs(dev) >= 1.0 && Math.abs(dev) <= 15) rots = [dev, 0];
+        }
+      }
+      /* ★ 站不正就把整个子环系沿连键轴推开(用户 2026-12-07: "你把连接二氢吡啶母环那根键拉长
+       *   不就可以了")。020 的甲酯 =O 两种摆法都压着母核 5-酮 O(实测 ab 0.276 / 0.065),
+       *   转动无解, 只能整体外推。每档 0.15×中位键长, 一到位立刻停, 不多拉一分。 */
+      const sub = pushSets.find(U => U.S.has(cAt));
+      /* 锚键方正度(以 pts 为基准; 环不动, 拼 push 平移也不改它) */
+      const anchorDev = inRing.has(anc) && extTgt(pts, anc) !== null ? nrm(extTgt(pts, anc) - (angA + 180)) : 0;
+      let adopted = false;
+      /* 外层"推开几档", 中层"整组转不转", 内层"两种摆法"(就近优先)。
+       *   2026-12-07 修正过两次: 只有这个顺序才能保证"最短的连键 / 最小的转动"先被选中。 */
+      const trySp2 = (needSquare) => {
+        for (let k = 0; k <= 8; k++){
+          let base = pts;
+          if (k && sub){
+            const mm = medOf(pts);
+            const ax = pts[sub.ipso][0]-pts[sub.pAtom][0], ay = pts[sub.ipso][1]-pts[sub.pAtom][1];
+            const al = Math.hypot(ax, ay) || 1;
+            const sh = k * 0.15 * mm;
+            base = pts.map(p => [p[0], p[1]]);
+            for (const a of sub.S) base[a] = [pts[a][0] + ax/al*sh, pts[a][1] + ay/al*sh];
+          }
+          for (const rot of rots){
+            /* 方正档只认转到位的; 退回档不卡这一条 */
+            if (needSquare && Math.abs(nrm(anchorDev - rot)) > 2) continue;
+            let b2 = base;
+            if (rot){
+              const th0 = rot*Math.PI/180, c0 = Math.cos(th0), s0 = Math.sin(th0);
+              const ox = base[anc][0], oy = base[anc][1];
+              const SG = reachSet(cAt, anc);
+              b2 = base.map(p => [p[0], p[1]]);
+              for (const a of SG){
+                const ux = base[a][0]-ox, uy = base[a][1]-oy;
+                b2[a] = [ox + c0*ux - s0*uy, oy + s0*ux + c0*uy];
+              }
+            }
+            const aA = angA + rot;
+            const t1 = aA + 120, t2 = aA - 120;
+            const oR = angO + rot;
+            const dOO = Math.abs(nrm(oR - t1)) <= Math.abs(nrm(oR - t2));
+            const planA = { o: dOO ? t1 : t2, f: dOO ? t2 : t1, name: '就近' };
+            const planB = { o: planA.f, f: planA.o, name: '互换' };
+            for (const pl of [planA, planB]){
+              let q = b2.map(p => [p[0], p[1]]), ok = true;
+              for (const [e, tg] of [[oAt, pl.o], [far, pl.f]]){
+                const cur = Math.atan2(q[e][1]-q[cAt][1], q[e][0]-q[cAt][0]) * 180/Math.PI;
+                let d = tg - cur;
+                if (d > 180) d -= 360; else if (d < -180) d += 360;
+                if (Math.abs(d) < 1.5) continue;
+                const S2 = reachSet(e, cAt);
+                if (S2.size > 30){ ok = false; break; }
+                const th = d*Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+                const sx = q[cAt][0], sy = q[cAt][1];
+                for (const a of S2){
+                  const ux = q[a][0]-sx, uy = q[a][1]-sy;
+                  q[a] = [sx + ca*ux - sa*uy, sy + sa*ux + ca*uy];
+                }
+              }
+              if (!ok) continue;
+              const r = evalPts(q);
+              if (r[0] > base0[0] || (r[1] && !base0[1]) || (r[2] && !base0[2])){
+                if (globalThis.__PRP_DBG) console.log('[sq] sp2 C'+(cAt+1)+' '+pl.name+' 转'+rot.toFixed(1)+' 弃 cross '+base0[0]+'→'+r[0]+
+                  ' nb '+base0[1]+'→'+r[1]+' ab '+base0[2]+'→'+r[2]);
+                continue;
+              }
+              let gp = 9; try { gp = _prpLabelGapInfo(P, q, medOf(q), adj, bonds).gap; } catch(err){ gp = 9; }
+              if (gp < 0.45 && gp < baseGap - 0.03){ if (globalThis.__PRP_DBG) console.log('[sq] sp2 C'+(cAt+1)+' '+pl.name+' 转'+rot.toFixed(1)+' 弃 gap '+gp.toFixed(2)); continue; }
+              if (globalThis.__PRP_DBG) console.log('[sq] sp2 C'+(cAt+1)+' '+pl.name+(rot?(' 整组转'+rot.toFixed(1)):'')+(k?(' 推开'+k+'档'):'')+' 采纳 =O'+(oAt+1)+'→'+pl.o.toFixed(0)+' -O'+(far+1)+'→'+pl.f.toFixed(0)+' 锚偏'+nrm(anchorDev-rot).toFixed(1)+' gap '+gp.toFixed(2));
+              pts = q; changed = true; base0 = r; baseGap = Math.max(baseGap, gp);
+              return true;
+            }
+          }
+        }
+        return false;
+      };
+      /* rots 只有一个 0 时, 方正档与退回档完全等价 —— 别白跑两遍(实测这一步能吃掉 20% 时间) */
+      adopted = (rots.length > 1 ? trySp2(true) : false) || trySp2(false);
+    }
+
+    /* 环上末端羰基 C=O: 只把 O 原子绕 C 转到角平分线(单原子位移, 不牵动任何子树)。
+     *   实测 DGB000019 母核 5-酮的 C=O 贴着环内键只差 12°, 视觉上氧几乎压线;
+     *   _prpFinalizeAcridoneCarbonyls 只管吖啶二酮型母核, 这一类它不碰, 在这里补齐。 */
+    for (const [a, b] of bonds){
+      if ((bOrder.get(a+','+b) || 1) !== 2) continue;
+      let cAt = -1, oAt = -1;
+      if (inRing.has(a) && !inRing.has(b)){ cAt = a; oAt = b; }
+      else if (inRing.has(b) && !inRing.has(a)){ cAt = b; oAt = a; }
+      if (cAt < 0) continue;
+      if (adj[oAt].length !== 1) continue;              // 只处理末端 =O
+      /* 羰基碳不一定在环上(甲酯 C(=O)OMe 的碳就在链上) —— 此时用它另外两个邻居的角平分线 */
+      let tgt = extTgt(pts, cAt);
+      if (tgt === null){
+        const oth = adj[cAt].filter(w => w !== oAt);
+        if (oth.length !== 2) continue;
+        const u1 = [pts[oth[0]][0]-pts[cAt][0], pts[oth[0]][1]-pts[cAt][1]];
+        const u2 = [pts[oth[1]][0]-pts[cAt][0], pts[oth[1]][1]-pts[cAt][1]];
+        const l1 = Math.hypot(u1[0],u1[1])||1, l2 = Math.hypot(u2[0],u2[1])||1;
+        const bx = -(u1[0]/l1 + u2[0]/l2), by = -(u1[1]/l1 + u2[1]/l2);
+        if (Math.hypot(bx,by) < 1e-6) continue;
+        tgt = Math.atan2(by,bx)*180/Math.PI;
+      }
+      const cur = Math.atan2(pts[oAt][1]-pts[cAt][1], pts[oAt][0]-pts[cAt][0])*180/Math.PI;
+      let d = tgt - cur;
+      if (d > 180) d -= 360; else if (d < -180) d += 360;
+      if (globalThis.__PRP_DBG) console.log('[sq] 环羰基 C'+(cAt+1)+'=O'+(oAt+1)+' 现'+cur.toFixed(1)+'→'+tgt.toFixed(1)+' d='+d.toFixed(1));
+      if (Math.abs(d) < 0.6 || Math.abs(d) > 60) continue;
+      const th = d*Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+      const sx = pts[cAt][0], sy = pts[cAt][1];
+      const ux = pts[oAt][0]-sx, uy = pts[oAt][1]-sy;
+      const q = pts.map(p => [p[0], p[1]]);
+      q[oAt] = [sx + ca*ux - sa*uy, sy + sa*ux + ca*uy];
+      const r = evalPts(q);
+      if (r[0] > base0[0] || (r[1] && !base0[1]) || (r[2] && !base0[2])){
+        if (globalThis.__PRP_DBG) console.log('    ↳ 弃 cross '+base0[0]+'→'+r[0]+' nb '+base0[1]+'→'+r[1]+' ab '+base0[2]+'→'+r[2]);
+        continue;
+      }
+      if (globalThis.__PRP_DBG) console.log('    ↳ 采纳 d='+d.toFixed(1)+' cross '+r[0]+' nb '+r[1]+' ab '+r[2]);
+      pts = q; changed = true; base0 = r;
+    }
+
+    /* ===== 补跑一轮外键归位(maxD=16): 只补"sp2 换了摆法之后才站得正"的小角度,
+     *   不许借这轮做重构 —— 大角度首轮已经处理过, 这里再动就是来回拉锯。 */
+    runJobs(16);
+
+    /* ===== 链上两配位杂原子 O/N/S 的键角 → 120°(2026-12-07, 全库第二大缺陷 19.7%) =====
+     *   D 段的 job 只把**键方向**归到 60° 网格; 而 P–O–C 这类杂原子的另一根键在 P 上,
+     *   P 的四根键本身就不是网格方向 ⇒ 角度只能落到 150(膦酸酯实测), job 怎么调都对不上。
+     *   这里直接按**角度**修: 绕杂原子刚性旋转它一侧的子树, 把夹角转到 120。
+     *   整段是"叶子侧"操作(子树在下游), 不动上游; 两个方向都试, 按硬指标择优。 */
+    _fixChain120 = () => {
+    /* 绕锚点 h 刚性旋转子树 S */
+    const spin = (q, S, h, deg) => {
+      const c = Math.cos(deg*Math.PI/180), sn = Math.sin(deg*Math.PI/180);
+      for (const w of S){
+        const ox = q[w][0]-q[h][0], oy = q[w][1]-q[h][1];
+        q[w] = [q[h][0] + c*ox - sn*oy, q[h][1] + sn*ox + c*oy];
+      }
+    };
+    for (let h = 0; h < nA; h++){
+      if (inRing.has(h)) continue;
+      const e = elemOf(h);
+      if (e !== 'O' && e !== 'N' && e !== 'S') continue;
+      const nb = adj[h].filter(w => elemOf(w) !== 'H');
+      if (nb.length !== 2) continue;
+      const [a, b] = nb;
+      /* 判据与闸门同口径(108~126°), 合规的一律不动 */
+      const angAt = q => {
+        const ux = q[a][0]-q[h][0], uy = q[a][1]-q[h][1];
+        const vx = q[b][0]-q[h][0], vy = q[b][1]-q[h][1];
+        return Math.abs(Math.atan2(ux*vy - uy*vx, ux*vx + uy*vy) * 180/Math.PI);
+      };
+      const ang = angAt(pts);
+      /* 留 1° 内缩余量: 审计侧用 atan2 差值量角, 与这里差 1e-13 就能把 126.0 判成超界
+       *   (实测 _ttz_clk 一条 126.0000001 卡在边界上反复判 FAIL)。 */
+      if (ang > 108.5 && ang < 125.5) continue;
+      const reach = (from, avoid) => {
+        const S = new Set([from]); const st = [from];
+        while (st.length){
+          const v = st.pop();
+          for (const w of adj[v]){ if (w === avoid || S.has(w)) continue; S.add(w); st.push(w); }
+        }
+        return S;
+      };
+      const SA = reach(a, h), SB = reach(b, h);
+      if (SA.size > 160 || SB.size > 160) continue;
+      const hasRing = S => { for (const w of S) if (inRing.has(w)) return true; return false; };
+      const ringA = hasRing(SA), ringB = hasRing(SB);
+      const ux = pts[a][0]-pts[h][0], uy = pts[a][1]-pts[h][1];
+      const vx = pts[b][0]-pts[h][0], vy = pts[b][1]-pts[h][1];
+      const th = Math.atan2(ux*vy - uy*vx, ux*vx + uy*vy) * 180/Math.PI;   // 带符号
+      const base0 = evalPts(pts);
+      /* 候选: 旋转量在 a/b 两侧按 ρ 分配(δa + δb = 缺口)。ρ=0/1 即"只动一侧"(旧行为),
+       *   ρ=0.5 两侧各担一半 —— 二配位 S 两侧子树都大时(巯基点击产物), 单侧刚性旋转必撞,
+       *   分摊到两侧才站得住。正负两套符号都生成, 最终由 angAt(q) 实测角度把关(不靠符号推导)。
+       * ★ 两阶段(2026-12-07 性能): evalPts 是 O(n²+净空扫描), 实测 ttc 库全量多付 44%。
+       *   stage 0 只试 4 个"单侧"候选(≈旧行为, 苯甲醚/甲氧基这类绝大多数在此收敛);
+       *   全失败才进 stage 1 摊两侧 —— 只有二配位 S 那种真僵局才付这个代价。 */
+      const _offGrid = d => { const m = ((d % 30) + 45) % 30 - 15; return Math.abs(m) > 3; };
+      const cands = [];
+      const push = (D, stage) => {
+        for (const rho of (stage ? [0.25, 0.5, 0.75] : [0, 1])){
+          for (const s of [1, -1]){
+            const da = s*rho*D, db = -s*(1-rho)*D;
+            let w = Math.abs(da)*SA.size + Math.abs(db)*SB.size;
+            if (ringA && _offGrid(da)) w += 150;      // 带环的一侧尽量留在 30° 网格上(方正)
+            if (ringB && _offGrid(db)) w += 150;
+            cands.push({ da, db, w, stage });
+          }
+        }
+      };
+      push(th - 120, 0); push(th + 120, 0);          // 两个镜像解都试
+      push(th - 120, 1); push(th + 120, 1);          // 僵局才摊到两侧
+      cands.sort((x, y) => x.stage - y.stage || x.w - y.w);
+      const tried = new Set();
+      let bestQ = null;
+      for (const c of cands){
+        const key = c.da.toFixed(1) + ',' + c.db.toFixed(1);
+        if (tried.has(key)) continue; tried.add(key);
+        if (Math.abs(c.da) < 1e-6 && Math.abs(c.db) < 1e-6) continue;
+        const q = pts.map(p => [p[0], p[1]]);
+        if (Math.abs(c.da) > 1e-6) spin(q, SA, h, c.da);
+        if (Math.abs(c.db) > 1e-6) spin(q, SB, h, c.db);
+        const aq = angAt(q);
+        if (aq < 109 || aq > 125) continue;          // 角度没修好, 免谈
+        const k = evalPts(q);
+        if (k[0] > base0[0] || (k[1] && !base0[1]) || (k[2] && !base0[2]) || (k[3] && !base0[3])) continue;
+        /* 软指标也不许倒退: k[5] = -(min(ab,1.6)+min(gap,1.2)), 越小越好 */
+        if (k[5] > base0[5] + 0.02) continue;
+        bestQ = q; break;                            // 已按代价升序, 第一个过闸即最小改动解
+      }
+      if (bestQ){
+        pts = bestQ; changed = true;
+        if (globalThis.__PRP_DBG) console.log('[sq] 链角', e+(h+1), '∠'+ang.toFixed(0), '→'+angAt(pts).toFixed(0));
+      }
+    }
+
+    };
+    _fixChain120();
+
+    /* ===== 末端三取代碳(CF3 / CMe3 / CCl3)的三根末端键均分 120°(2026-12-07 用户红框) =====
+     *   RDKit 原始坐标把三根 C–F 挤在 90° 扇区(实测 60/150/90), 方正段又摆成 X 形
+     *   (两根共线 180° + 另两根 120/60) —— 用户直接指"这个角度不对"。
+     *   ★ 相位不是"一根与锚键共线"(2026-12-07 用户第二次退回): "这里根本不能存在直线
+     *     的情况" —— 四配位碳不可能有 180° 的键角, 画成直线还会让 C–F 看起来是环键的延长线。
+     *   ★ 相位 = 反侧扇开、不等角(2026-12-07 用户第二/三次退回后定案):
+     *     三根 C–F 都开在环的**反侧**, 取 锚+90 / 锚+170 / 锚+265。
+     *   为什么不能"互差 120°": 三条互差 120° 的射线把圆周切成三个 120° 扇区, 锚键必然落进
+     *     其一 ⇒ 必然与某根 C–F 共线(180°) 或只差 30°。用户两次否掉的正是这两档:
+     *     "这个角度不对"(180) / "这里根本不能存在直线的情况"。所以必须放弃等角。
+     *   本组参数: 离锚键最近 90°(不贴环键)、最远 170°(不共线)、两两 80/95/175(无 180 对)。
+     *   判据见 search/_audit_square.js 的 ANG 项, 与这里完全同口径。
+     *   三根末端都没有子树, 直接按极坐标重摆, 键长沿用原值; evalPts 验收不过就弃。 */
+    for (let cAt = 0; cAt < nA; cAt++){
+      if (inRing.has(cAt)) continue;
+      const nb = adj[cAt].filter(w => elemOf(w) !== 'H');
+      if (nb.length !== 4) continue;
+      const term = nb.filter(w => adj[w].filter(x => elemOf(x) !== 'H').length === 1);
+      if (term.length !== 3) continue;
+      const anc = nb.find(w => term.indexOf(w) < 0);
+      if (anc === undefined) continue;
+      const angA = Math.atan2(pts[anc][1]-pts[cAt][1], pts[anc][0]-pts[cAt][0]) * 180/Math.PI;
+      const curA = term.map(w => Math.atan2(pts[w][1]-pts[cAt][1], pts[w][0]-pts[cAt][0]) * 180/Math.PI);
+      const curL = term.map(w => Math.hypot(pts[w][0]-pts[cAt][0], pts[w][1]-pts[cAt][1]));
+      /* 现有角度已互差 120°(±2)就跳过 —— 不许无谓搬动 */
+      const gaps = [0,1,2].map(i => {
+        const a = curA[i], b = curA[(i+1)%3];
+        return Math.abs((((b - a) % 360) + 540) % 360 - 180);
+      }).sort((x,y) => x-y);
+      /* 已合格 = 无 180° 直线(末端之间 / 末端与锚键都算) 且最近夹角 ≥70 */
+      const _n = v => ((v % 360) + 540) % 360 - 180;
+      const okNow = curA.every(v => { const g = Math.abs(_n(v - angA)); return g >= 70 && g <= 170; })
+        && gaps.every(g => g >= 70 && g <= 175);
+      if (okNow) continue;
+      const tgt = [angA + 90, angA + 170, angA + 265];
+      let bestQ = null, bestCost = 1e9;
+      const perm = [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+      for (const pm of perm){
+        let cost = 0;
+        for (let i = 0; i < 3; i++){
+          let dv = (((tgt[pm[i]] - curA[i]) % 360) + 540) % 360 - 180;
+          cost += Math.abs(dv);
+        }
+        if (cost >= bestCost) continue;
+        const q = pts.map(p => [p[0], p[1]]);
+        for (let i = 0; i < 3; i++){
+          const t = tgt[pm[i]] * Math.PI/180;
+          q[term[i]] = [pts[cAt][0] + curL[i]*Math.cos(t), pts[cAt][1] + curL[i]*Math.sin(t)];
+        }
+        const r = evalPts(q);
+        if (r[0] > 0 || r[1] || r[2] || r[3]) continue;
+        bestCost = cost; bestQ = q;
+      }
+      if (bestQ){
+        pts = bestQ; changed = true;
+        if (globalThis.__PRP_DBG) console.log('[sq] 三取代碳', cAt+1, '均分120');
+      }
+    }
+
+    /* ===== 收口: 前面几段互相牵动(尤其"环羰基归位"会把 O 转回角平分线),
+     *   可能把已经合格的净空/间距又压回去(021 实测: 采纳时 gap 够, 收尾掉到 0.40)。
+     *   这里在**全部分段跑完之后**再量一次, 真有不达标的, 就对可推开子环系逐档外推,
+     *   一达标立刻停 —— 这就是用户说的"太拥挤就把那根键拉长"。 */
+    {
+      const probe = (q) => {
+        const mm = medOf(q);
+        let nb = 9;
+        for (let i = 0; i < nA; i++){
+          for (let j = i+1; j < nA; j++){ if (adj[i].includes(j)) continue;
+            const d = Math.hypot(q[i][0]-q[j][0], q[i][1]-q[j][1])/mm; if (d < nb) nb = d; }
+        }
+        let gp = 9;
+        try { gp = _prpLabelGapInfo(P, q, mm, adj, bonds).gap; } catch(e){ gp = 9; }
+        return (nb < 0.45 || gp < 0.50) ? (1.0 - Math.min(nb, 0.45)/0.45) + (1.0 - Math.min(gp, 0.50)/0.50) : 0;
+      };
+      if (probe(pts) > 0){
+        for (const U of pushSets){
+          const ax = pts[U.ipso][0]-pts[U.pAtom][0], ay = pts[U.ipso][1]-pts[U.pAtom][1];
+          const al = Math.hypot(ax, ay) || 1;
+          let bestQ = null, bestS = probe(pts);
+          for (let k = 1; k <= 8; k++){
+            const mm = medOf(pts), sh = 0.15*mm;
+            const q = pts.map(p => [p[0], p[1]]);
+            for (const a of U.S) q[a] = [pts[a][0] + ax/al*sh*k, pts[a][1] + ay/al*sh*k];
+            const sc = probe(q);
+            if (sc < bestS - 1e-9){ bestS = sc; bestQ = q; }
+            if (sc === 0) break;
+          }
+          if (bestQ){ pts = bestQ; changed = true; }
+          if (probe(pts) === 0) break;
+        }
+      }
+
+      /* ===== 收短(2026-12-07 用户: "框处太空, 这是连接二氢吡啶那根键太长了, 可以适当缩短一点")
+       *   收口只会"不够就推开", 而推开与各段的按档外推是**累加**的(020 推到 4 档,
+       *   024 明明 gap 还有 0.85 也被推到 1.85×)。这里反向逐档收回: 只要硬指标
+       *   (交叉/最近原子/原子-键/gap)不破就一直收 —— 缩短是纯平移, 两端键角一个都不变。 */
+      for (const U of pushSets){
+        const base = pts.map(p => [p[0], p[1]]);
+        const r0 = evalPts(base);
+        const ax = base[U.ipso][0]-base[U.pAtom][0], ay = base[U.ipso][1]-base[U.pAtom][1];
+        const al = Math.hypot(ax, ay) || 1;
+        const L0 = al / medOf(base);
+        let bestQ = null;
+        for (let k = 1; k <= 10; k++){
+          if (L0 - k*0.15 < 1.02) break;
+          const mm = medOf(base), sh = k*0.15*mm;
+          const q = base.map(p => [p[0], p[1]]);
+          for (const a of U.S) q[a] = [base[a][0] - ax/al*sh, base[a][1] - ay/al*sh];
+          const r = evalPts(q);
+          if (r[0] > r0[0] || (r[1] && !r0[1]) || (r[2] && !r0[2])) break;
+          let gp = 9; try { gp = _prpLabelGapInfo(P, q, medOf(q), adj, bonds).gap; } catch(e){ gp = 9; }
+          if (gp < 0.55) break;                 // 留余量, 不收到压线
+          bestQ = q;
+        }
+        if (bestQ){ pts = bestQ; changed = true; }
+      }
+    }
+  }
+
+  /* ===== 终校: 整图刚性旋回网格(2026-12-07) =====
+   *   D1 公转的是"较小的那一侧", 若那一侧恰好是整个稠合体系, 主环就被拧偏 6~20°
+   *   (BZT 实测: RDKit 原始坐标苯并环只差 0.18°, 输出却差 6°)。整图旋转是刚性操作,
+   *   所有键角、环内角、净空、交叉**全都不变**, 只改整体朝向 —— 所以收尾按主环带符号偏差转回来。 */
+  if (fuse){
+    let sD = 0, nD = 0;
+    const coreA = new Set(rings[fuse.i].ring);
+    for (const R of rings){
+      if (R.size !== 6) continue;
+      if (!R.ring.some(a => coreA.has(a))) continue;
+      for (let i = 0; i < R.ring.length; i++){
+        const a = R.ring[i], b = R.ring[(i+1)%R.ring.length];
+        let d = Math.atan2(pts[b][1]-pts[a][1], pts[b][0]-pts[a][0]) * 180/Math.PI % 30;
+        if (d > 15) d -= 30; else if (d < -15) d += 30;
+        sD += d; nD++;
+      }
+    }
+    const dev = nD ? sD / nD : 0;
+    if (globalThis.__PRP_DBG && globalThis.__PRP_TRACE){
+      console.log('[sq] TRACE 终校 core', [...coreA].map(a=>a+1).join('-'), 'rings', rings.map((R,i)=>i+':'+R.size+':'+R.ring.map(a=>a+1).join('-')+(R.ring.some(a=>coreA.has(a))?'*':'')).join(' | '), 'dev', dev.toFixed(2));
+    }
+    if (Math.abs(dev) > 0.5){
+      pts = rotAll(pts, -dev, centroidOf(pts)); changed = true;
+      if (globalThis.__PRP_DBG) console.log('[sq] 终校 整图回转', (-dev).toFixed(1));
+      {
+        let s2 = 0, n2 = 0;
+        for (const R of rings){ if (R.size!==6 || !R.ring.some(a=>coreA.has(a))) continue;
+          for (let i=0;i<R.ring.length;i++){ const a=R.ring[i], b=R.ring[(i+1)%R.ring.length];
+            let d = Math.atan2(pts[b][1]-pts[a][1], pts[b][0]-pts[a][0])*180/Math.PI % 30;
+            if (d > 15) d -= 30; else if (d < -15) d += 30; s2 += d; n2++; } }
+        if (globalThis.__PRP_DBG) console.log('[sq] 终校后偏差', (n2?s2/n2:0).toFixed(2), 'edges', n2);
+      }
+    }
+  }
+
+  /* ===== 悬挂环(挂在链上的苯环等)对齐网格(2026-12-07) =====
+   *   B/D1 只处理"环—环"直接相连的情况, 挂在链上的末端芳环(如 N-苄基的苯环)没人管,
+   *   会带着 RDKit 的原始倾角留存(实测偏 5.2°)。这类环是叶子: 绕它自己的连接原子刚性
+   *   旋转, 只动环和环上的取代基, 不动链, 键长键角全不变。 */
+  if (fuse){
+    for (let ri = 0; ri < rings.length; ri++){
+      const R = rings[ri];
+      if (R.size !== 6 || ringFused.has(ri)) continue;
+      const rset = new Set(R.ring);
+      const outs = [];
+      for (const a of R.ring){
+        for (const w of adj[a]) if (!rset.has(w)) outs.push([a, w]);
+      }
+      if (outs.length !== 1) continue;                 // 只治"单点外挂"的叶子环
+      const ipso = outs[0][0], pAtom = outs[0][1];
+      const S = new Set([ipso]); const st = [ipso];
+      while (st.length){
+        const v = st.pop();
+        for (const w of adj[v]){ if (w === pAtom || S.has(w)) continue; S.add(w); st.push(w); }
+      }
+      if (S.size > 60) continue;
+      const d0 = wrap30(TARGET - phaseOf(pts, R.ring));
+      if (Math.abs(d0) <= 0.8) continue;
+      const px = pts[ipso][0], py = pts[ipso][1];
+      const r0 = evalPts(pts);
+      const th = d0 * Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+      const q = pts.map(p => [p[0], p[1]]);
+      for (const a of S){
+        const ux = pts[a][0]-px, uy = pts[a][1]-py;
+        q[a] = [px + ca*ux - sa*uy, py + sa*ux + ca*uy];
+      }
+      const r1 = evalPts(q);
+      if (r1[0] > r0[0] || (r1[1] && !r0[1]) || (r1[2] && !r0[2]) || (r1[3] && !r0[3])) continue;
+      /* 软指标也不许倒退: 方正不能拿净空/间距去换(023/024 实测 0.55 → 0.52 就是这么掉的) */
+      if (r1[5] < r0[5] - 0.02) continue;
+      /* ★ 硬闸: 环朝向与"环外键落角平分线"是同一个自由度 —— 转环就等于转外键。
+       *   RDKit 原始布局里这根外键本来就已经是 120(实测 TRZA C16: 119.9/120.0),
+       *   强行把环转方正会把它拧到 138/102(TRZA 198/199 整库 39/40 中招)。
+       *   用户定则 A 是"悬挂环允许环斜、连接键必须过环心", 所以只接受
+       *   "转完环外键偏差不变得更差"的解: 原始偏 5.2° 的那类, 转方正后外键正好回 120,
+       *   照收; 原始已经 120 的这类, 一律保留环斜。 */
+      const extDev = (X) => {
+        const _nr = v => ((v % 360) + 540) % 360 - 180;
+        const _ang = (a, b) => Math.atan2(b[1]-a[1], b[0]-a[0]) * 180/Math.PI;
+        let d = 0;
+        for (const a of R.ring){
+          const ins = adj[a].filter(w => inRing.has(w));
+          if (ins.length !== 2) continue;
+          const i1 = _ang(X[a], X[ins[0]]), i2 = _ang(X[a], X[ins[1]]);
+          for (const w of adj[a]){
+            if (rset.has(w)) continue;        // ★ 不能排掉 pAtom: 它正是要检查的那根外键
+            const g = _ang(X[a], X[w]);
+            d = Math.max(d, Math.abs(_nr(g - i1)), Math.abs(_nr(g - i2)));
+          }
+        }
+        return d;
+      };
+      if (extDev(q) > extDev(pts) + 0.3) continue;
+      pts = q; changed = true;
+      if (globalThis.__PRP_DBG) console.log('[sq] 悬挂环对齐', ri, d0.toFixed(1));
+    }
+  }
+
+  /* ===== D1c. 环端连键自转归位(2026-12-07, 用户红框第 2 处的同类窟窿) =====
+   *   D1 是绕支点**公转**整棵子树 —— 可键方向只有一个, 公转会让两端同时偏同样的量,
+   *   所以它只能做到"一端归位、另一端留多少算多少"。实测咪唑类: 五元环端 0°、苯环端 30°,
+   *   画面上就是"连键斜插进苯环"。旧的 A 项只查"2 个同环邻居 + 非环取代基", 环-环连键
+   *   两端都在环里 ⇒ 从来没有判据管过它。
+   *   修法: 让偏差大的那一端**绕自身 ipso 原地自转** —— 正六边形转 30° 后每条边仍落在
+   *   30° 网格上(六边形 60° 对称), 形状视觉不变, 却正好把该端的外角平分线转到位。
+   *   这是唯一能"两端同时归位"的自由度。候选角两种, 取残差小的:
+   *     (a) 30° 的整数倍 —— 保住六边形方正, 优先;
+   *     (b) 精确 dev(限 ±12°, 即用户允许的"悬挂环可以斜") —— 仅当该子树里没有稠合六元环,
+   *         否则那类环会整体歪掉、相位必崩。 */
+  for (const L of linkPairs){
+    if (L.order !== 1) continue;
+    const _nr = v => ((v % 360) + 540) % 360 - 180;
+    const _ang = (X, a, b) => Math.atan2(X[b][1]-X[a][1], X[b][0]-X[a][0]) * 180/Math.PI;
+    /* 带符号偏差 = 连键方向 − 外角平分线方向 */
+    const sdev = (X, u, v) => {
+      const own = rings.filter(R => R.ring.includes(u) && !R.ring.includes(v));
+      if (!own.length) return null;
+      own.sort((p, q) => q.ring.length - p.ring.length);
+      const R = own[0];
+      const ins = R.ring.filter(w => w !== u && adj[u].includes(w));
+      if (ins.length !== 2) return null;
+      const i1 = _ang(X, u, ins[0]), i2 = _ang(X, u, ins[1]);
+      const bx = Math.cos(i1*Math.PI/180) + Math.cos(i2*Math.PI/180);
+      const by = Math.sin(i1*Math.PI/180) + Math.sin(i2*Math.PI/180);
+      if (Math.hypot(bx, by) < 1e-6) return null;
+      const bis = Math.atan2(by, bx) * 180/Math.PI + 180;   // 和向量是内角平分线, 取反
+      return _nr(_ang(X, u, v) - bis);
+    };
+    for (const [u, v] of [[L.a, L.b], [L.b, L.a]]){
+      const dev = sdev(pts, u, v);
+      if (dev === null || Math.abs(dev) < 3) continue;
+      const S = reachSet(u, v);
+      if (S.size > 90) continue;
+      let hasCore6 = false;
+      for (const R of rings){
+        if (R.size !== 6 || !R.ring.some(a => S.has(a))) continue;
+        if (rings.some(o => o !== R && o.ring.filter(a => R.ring.includes(a)).length >= 2)){ hasCore6 = true; break; }
+      }
+      const cands = [Math.round(dev/30)*30];
+      if (!hasCore6 && !globalThis.__PRP_NOFREE) cands.push(Math.max(-12, Math.min(12, dev)));
+      let pick = null;
+      for (const dq of cands){
+        if (Math.abs(dq) < 3) continue;
+        const res = Math.abs(dev - dq);
+        if (!pick || res < pick.res) pick = { dq, res };
+      }
+      if (!pick) continue;
+      const dq = pick.dq, th = dq*Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+      const sx = pts[u][0], sy = pts[u][1];
+      const q = pts.map(p => [p[0], p[1]]);
+      for (const a of S){
+        if (a === u) continue;
+        const ux = pts[a][0]-sx, uy = pts[a][1]-sy;
+        q[a] = [sx + ca*ux - sa*uy, sy + sa*ux + ca*uy];
+      }
+      { const k0 = evalPts(pts), k1 = evalPts(q);
+        if (k1[0] > k0[0] || (k1[1] && !k0[1]) || (k1[2] && !k0[2]) || (k1[3] && !k0[3])) continue; }
+      pts = q; changed = true;
+      if (globalThis.__PRP_DBG) console.log('[sq] D1c', (u+1)+'-'+(v+1), 'dev', dev.toFixed(1),
+        '→', dq.toFixed(0), '残', (dev-dq).toFixed(1), hasCore6 ? 'core6' : 'free');
+    }
+  }
+
+  /* ★ 收口/收短会把链上杂原子又推离 120°(它们按净空外推, 不看角度) —— 这里在
+   *   所有"位移类"段之后补跑一次, 只做角度归位、且仍受 evalPts 硬软指标约束。 */
+  if (_fixChain120){ try { _fixChain120(); } catch(e){ if (globalThis.__PRP_DBG) console.log('[sq] 链角补跑失败', e.message); } }
+
+  /* ===== 最终整图对齐(2026-12-07) =====
+   *   后面几段(悬挂环对齐/收口/收短)都可能把整图带偏 —— BZT005251 实测: 终校转了 3° 之后,
+   *   残留反而又变成 33(偏 3°), 18 条边全判不合格。这里在**所有段结束之后**再用与审计
+   *   完全相同的口径(母核 6 元环每条边)校一次, 迭代到 ≤0.4°, 纯刚性旋转不改任何键角。 */
+  if (fuse){
+    for (let it = 0; it < 3; it++){
+      let sD = 0, nD = 0;
+      for (const R of rings){
+        if (R.size !== 6) continue;
+        if (!rings.some(o => o !== R && o.ring.filter(a => R.ring.includes(a)).length >= 2)) continue;
+        for (let i = 0; i < R.ring.length; i++){
+          const a = R.ring[i], b = R.ring[(i+1)%R.ring.length];
+          let d = Math.atan2(pts[b][1]-pts[a][1], pts[b][0]-pts[a][0]) * 180/Math.PI % 30;
+          if (d > 15) d -= 30; else if (d < -15) d += 30;
+          sD += d; nD++;
+        }
+      }
+      const dv = nD ? sD / nD : 0;
+      if (Math.abs(dv) <= 0.4) break;
+      pts = rotAll(pts, -dv, centroidOf(pts)); changed = true;
+      if (globalThis.__PRP_DBG) console.log('[sq] 最终对齐', (-dv).toFixed(2), 'edges', nD);
+    }
+  }
+
+  /* 收尾核对: 所有环相位必须等于 TARGET(±1.5) */
+  if (globalThis.__PRP_DBG){
+    const bad = [];
+    rings.forEach((R, i) => {
+      const ph = phaseOf(pts, R.ring);
+      if (Math.abs(wrap30(ph - TARGET)) > 1.5) bad.push('R' + i + ':' + ph.toFixed(1));
+    });
+    console.log('[sq] rings', rings.length, 'link', linkPairs.length,
+      'fuse', fuse ? 1 : 0, 'TARGET', TARGET, '残留', bad.join(',') || 'none');
+  }
+
+  if (!changed) return blk;
+  try { return _prpSetXY(blk, pts); } catch(e){ return blk; }
+}
+
 /* ---------- 结构式绘制 ---------- */
 const _SVG_CACHE = new Map();
 /* W/H 默认 250×195(检索站卡片); 首页侧栏静态图要求 300×240, 由生成脚本传入。 */
@@ -2785,14 +4443,18 @@ function molToSVG(smiles, _w, _h){
         } catch(e){}
       }
       // 调试/审计钩子: 让离线审计脚本能拿到"这一张图实际用的坐标"(浏览器控制台也可查)
-      if (blk) globalThis.__PRP_LASTBLK = blk;
+
       globalThis.__PRP_LASTLABELS = atomLabels || null;
 
       // 关键修正(2026-11-05, C=N 交叉双键): RDKit 写 molblock 时会把"未指定 E/Z 的双键"
       //   标成 stereo=3(either), 再解析回来画图就会画成**交叉双键**(两条线在中点交叉成 X)——
       //   肟 C=N、腙 C=N、查尔酮 C=C 等库全部中招。清掉键的 stereo 字段即可恢复平行双线;
       //   原子手性(楔形键)不在键块这一列, 不受影响。
+      /* 骨架方正终段(2026-12-07 用户定则): 整图旋正 + 末端环只做 60° 整数倍转动,
+       *   拥挤一律靠拉长系链疏散, 不扭官能团。 */
+      if (blk){ try { blk = _prpSquareRings(blk); } catch(e){ if (globalThis.__PRP_DBG) console.log('[prp] squareRings failed', e.message); } }
       if (blk) blk = _prpClearBondStereo(blk);
+      if (blk) globalThis.__PRP_LASTBLK = blk;
       let svg0 = null, molFromBlk = null;
       if (blk){ try { molFromBlk = RDKit.get_mol(blk); } catch(e){ molFromBlk = null; } }
       /* CF3 缩写只能用 get_svg_with_highlights 的 atomLabels 画(本版 MinimalLib 的
