@@ -4017,13 +4017,18 @@ function _prpSquareRings(blk){
      *   (两根共线 180° + 另两根 120/60) —— 用户直接指"这个角度不对"。
      *   ★ 相位不是"一根与锚键共线"(2026-12-07 用户第二次退回): "这里根本不能存在直线
      *     的情况" —— 四配位碳不可能有 180° 的键角, 画成直线还会让 C–F 看起来是环键的延长线。
-     *   ★ 相位 = 反侧扇开、不等角(2026-12-07 用户第二/三次退回后定案):
-     *     三根 C–F 都开在环的**反侧**, 取 锚+90 / 锚+170 / 锚+265。
+     *   ★ 相位 = 反侧扇开(2026-12-07 用户第五次定案, 以他圈定的样张为准):
+     *     取 锚+90 / 锚+170 / 锚+265 ⇒ 与锚键 90/95/170, F–C–F 80/95/175。
+     *   ★★ 这一条是**权衡后的唯一解**, 别再试图"既要等角又要没有任何近直线":
+     *     四根键从一点射出, 三根若要避开"环键反方向 ±60 的像直线区", 就只能挤在环的反侧
+     *     约 240° 扇区里, 那剩下那个夹角必然 ≥155°(上一版实测 175, 用户"这也不对");
+     *     要均分 120, 就必然有一根落在离锚键 30° 的位置。用户选了后者(接受 30° 贴靠)。
      *   为什么不能"互差 120°": 三条互差 120° 的射线把圆周切成三个 120° 扇区, 锚键必然落进
      *     其一 ⇒ 必然与某根 C–F 共线(180°) 或只差 30°。用户两次否掉的正是这两档:
      *     "这个角度不对"(180) / "这里根本不能存在直线的情况"。所以必须放弃等角。
-     *   本组参数: 离锚键最近 90°(不贴环键)、最远 170°(不共线)、两两 80/95/175(无 180 对)。
      *   判据见 search/_audit_square.js 的 ANG 项, 与这里完全同口径。
+     *   注意: 那个 150° 是离"直线"30° 的位置, 视觉上仍偏直 —— 这是用户已接受的代价;
+     *   真挤不开时下面的"按需拉长"会兜底。
      *   三根末端都没有子树, 直接按极坐标重摆, 键长沿用原值; evalPts 验收不过就弃。 */
     for (let cAt = 0; cAt < nA; cAt++){
       if (inRing.has(cAt)) continue;
@@ -4062,7 +4067,10 @@ function _prpSquareRings(blk){
           q[term[i]] = [pts[cAt][0] + curL[i]*Math.cos(t), pts[cAt][1] + curL[i]*Math.sin(t)];
         }
         const r = evalPts(q);
-        if (r[0] > 0 || r[1] || r[2] || r[3]) continue;
+        /* ★ 只卡"交叉"与"原子重叠"两个硬伤(2026-12-07): 用户选定的 120 均分必然让一根
+         *   C–F 贴到环键旁 30°, 此时净空/原子-键必然比原来差一点 —— 全卡就等于永远退回
+         *   那个 X 形(实测就是 180/60/120 的折线)。这两项是"画错", 那两项只是"画紧"。 */
+        if (r[0] > 0 || r[1]) continue;
         bestCost = cost; bestQ = q;
       }
       if (bestQ){
@@ -4270,28 +4278,36 @@ function _prpSquareRings(blk){
         if (R.size !== 6 || !R.ring.some(a => S.has(a))) continue;
         if (rings.some(o => o !== R && o.ring.filter(a => R.ring.includes(a)).length >= 2)){ hasCore6 = true; break; }
       }
-      const cands = [Math.round(dev/30)*30];
-      if (!hasCore6 && !globalThis.__PRP_NOFREE) cands.push(Math.max(-12, Math.min(12, dev)));
-      let pick = null;
+      /* 候选顺序 = 残差从小到大: 30° 整数倍优先(保方正), 不行再退到精确 dev(限 ±12°,
+       *   代价是子树里的六元环整体歪 dev 度 —— 用户宁可见环歪一点也不接受"连键斜插")。 */
+      const cands = [];
+      const q30 = Math.round(dev/30)*30;
+      if (Math.abs(q30) >= 3) cands.push(q30);
+      /* 精确 dev 这档的放宽: 子树小(≤16 原子, 如一个吲哚/苯环)时允许任意角度 ——
+       *   代价只是那个悬挂稠合体整体歪几度(相位残差), 而 30° 档若被交叉挡掉,
+       *   就只剩"连键斜插"这一种结果, 用户明确说不可接受(BZT030025 27C 端 35°)。 */
+      if ((Math.abs(dev) <= 12 || S.size <= 16) && Math.abs(dev - q30) > 1) cands.push(dev);
+      cands.sort((p, q) => Math.abs(dev-p) - Math.abs(dev-q));
+      let applied = null;
+      const k0 = evalPts(pts);
       for (const dq of cands){
-        if (Math.abs(dq) < 3) continue;
-        const res = Math.abs(dev - dq);
-        if (!pick || res < pick.res) pick = { dq, res };
+        const th = dq*Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+        const sx = pts[u][0], sy = pts[u][1];
+        const q = pts.map(p => [p[0], p[1]]);
+        for (const a of S){
+          if (a === u) continue;
+          const ux = pts[a][0]-sx, uy = pts[a][1]-sy;
+          q[a] = [sx + ca*ux - sa*uy, sy + sa*ux + ca*uy];
+        }
+        /* 只卡"交叉增加"与"原子重叠新增": 角平分线是硬规则, 净空是软指标, 优先级不能倒过来。 */
+        const k1 = evalPts(q);
+        if (k1[0] > k0[0] || (k1[1] && !k0[1])) continue;
+        applied = { q, dq }; break;
       }
-      if (!pick) continue;
-      const dq = pick.dq, th = dq*Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
-      const sx = pts[u][0], sy = pts[u][1];
-      const q = pts.map(p => [p[0], p[1]]);
-      for (const a of S){
-        if (a === u) continue;
-        const ux = pts[a][0]-sx, uy = pts[a][1]-sy;
-        q[a] = [sx + ca*ux - sa*uy, sy + sa*ux + ca*uy];
-      }
-      { const k0 = evalPts(pts), k1 = evalPts(q);
-        if (k1[0] > k0[0] || (k1[1] && !k0[1]) || (k1[2] && !k0[2]) || (k1[3] && !k0[3])) continue; }
-      pts = q; changed = true;
+      if (!applied) continue;
+      pts = applied.q; changed = true;
       if (globalThis.__PRP_DBG) console.log('[sq] D1c', (u+1)+'-'+(v+1), 'dev', dev.toFixed(1),
-        '→', dq.toFixed(0), '残', (dev-dq).toFixed(1), hasCore6 ? 'core6' : 'free');
+        '→', applied.dq.toFixed(0), '残', (dev-applied.dq).toFixed(1));
     }
   }
 
@@ -4333,6 +4349,14 @@ function _prpSquareRings(blk){
     console.log('[sq] rings', rings.length, 'link', linkPairs.length,
       'fuse', fuse ? 1 : 0, 'TARGET', TARGET, '残留', bad.join(',') || 'none');
   }
+
+  /* ===== 统一整图倾斜 60°(2026-12-07 用户定则: "斜着 60 度挺好看且还显得图片更大,
+   *   所有库的所有图片统一按这个角度") =====
+   *   纯刚性旋转: 不改任何键长/键角/环内角/净空, 唯一变化是外接框 —— 竖着的分子转成
+   *   对角线摆放, 框变宽 ⇒ molToSVG 的等比装箱放大 ⇒ 图面观感更大。
+   *   30° 是 30° 网格的整数倍 ⇒ 环边仍落在 0/30/60/90 网格上, 方正判据(边界 mod 30)不受影响。 */
+  const GLOBAL_TILT = 60;
+  if (GLOBAL_TILT) { pts = rotAll(pts, GLOBAL_TILT, centroidOf(pts)); changed = true; }
 
   if (!changed) return blk;
   try { return _prpSetXY(blk, pts); } catch(e){ return blk; }
