@@ -316,6 +316,83 @@ def main():
                 else:
                     print('   全部 %d 个进程 RENDER GATE PASS' % len(procs))
 
+    # ---- 渲染器回归（2026-12-07e 起强制）----
+    # ★ 为什么必须有这一条: 分片闸门只看「有改动的分片」, 而**改渲染器不碰分片**
+    #   ⇒ changed_shards() 返回空, 闸门整段跳过。2026-12-07 就是这么把一版
+    #   把硝基 O 单原子扭转 30°(O–N–O 120°→71°)的渲染器推上线的 ——
+    #   推送日志里清清楚楚写着「待审分片: (无改动)」。
+    #   规则: search/app.js 或 render_gate.js 有任何改动(未推送提交 / 工作区), 必须过
+    #   固定回归集 search/data/render_regress.json(缺陷集357 + 跨库529 + 侧栏代表池300)。
+    render_files = ('search/app.js', 'render_gate.js')
+    base_ref = None
+    for cand in ('origin/main', 'HEAD^'):
+        if _git('rev-parse', '--verify', '--quiet', cand):
+            base_ref = cand
+            break
+    rchanged = bool(_git('diff', '--name-only', 'HEAD', '--', *render_files))
+    if not rchanged and base_ref:
+        rchanged = bool(_git('diff', '--name-only', base_ref + '..HEAD', '--', *render_files))
+    if _git('diff', '--name-only', 'HEAD', '--', 'search/data/render_regress.json'):
+        rchanged = True                     # 回归集本身被改也重跑, 防"改小回归集"
+    regress = os.path.join(DATA, 'render_regress.json')
+    if rchanged and not os.path.exists(regress):
+        fails.append('渲染器有改动, 但缺回归集 search/data/render_regress.json（不许绕过）')
+    elif rchanged:
+        gate = os.path.join(REPO, 'render_gate.js')
+        # ★ 必须在这里**当场从 HEAD 重写** .git/app_gate_head.js, 不能复用上面分片闸门写的那份:
+        #   只改渲染器、不动分片时, 分片闸门整段不执行 ⇒ 那份是上次审计留下的旧快照,
+        #   拿它判口径等于审了个历史版本(记忆里已有此坑: "别拿旧副本判口径")。
+        appjs = os.path.join(REPO, 'search', 'app.js')
+        head_src = _git('show', 'HEAD:search/app.js')
+        if head_src:
+            try:
+                appjs = os.path.join(REPO, '.git', 'app_gate_head.js')
+                with open(appjs, 'w', encoding='utf-8', newline='\n') as f:
+                    f.write('\n'.join(head_src) + '\n')
+            except OSError as e:
+                print('[渲染器回归] 无法写出 HEAD 版 app.js (%s)，回落工作区版' % e)
+                appjs = os.path.join(REPO, 'search', 'app.js')
+        wip = bool(_git('diff', '--name-only', 'HEAD', '--', 'search/app.js'))
+        if wip:
+            print('[渲染器回归] 注意: 工作区 search/app.js 有未提交改动(WIP)。'
+                  '回归审的是 HEAD 版(推送的也是 HEAD 版); 下面另有 WIP 版的预警结果, 仅供了解。')
+        print('\n[渲染器回归] 检测到 search/app.js 或 render_gate.js 改动 -> '
+              '固定回归集 %d 条' % len(json.load(open(regress, encoding='utf-8'))))
+        print('  node render_gate.js --cases %s --appjs %s'
+              % (os.path.basename(regress), os.path.basename(appjs)))
+
+        def _run_regress(js):
+            # 不带 --require-head: 这一步就是故意要审"非 HEAD"的 WIP 版, 只取结果做预警
+            return subprocess.run(['node', gate, '--cases', regress, '--appjs', js],
+                                  cwd=REPO, capture_output=True, text=True,
+                                  encoding='utf-8', errors='replace')
+        try:
+            r = subprocess.run(['node', gate, '--cases', regress, '--appjs', appjs],
+                               cwd=REPO, capture_output=True, text=True,
+                               encoding='utf-8', errors='replace')
+            lines = (r.stdout or '').splitlines()
+            for x in lines[-9:]:
+                print('  ' + x)
+            if r.returncode != 0:
+                for x in lines:
+                    if '不合格样例' in x or '硝基构型' in x or '羰基偏角' in x or 'RENDER GATE' in x:
+                        print('    ! ' + x)
+                fails.append('渲染器回归未通过（回归集有不合格），不许上传')
+            elif wip:
+                # 工作区版只做预警: 推送的是 HEAD 版, 拿 WIP 卡推送会变成"别的会话改一半就推不了"
+                w = _run_regress(os.path.join(REPO, 'search', 'app.js'))
+                tail = [x for x in (w.stdout or '').splitlines() if '不合格' in x or 'RENDER GATE' in x]
+                if w.returncode != 0:
+                    print('  ⚠ WIP 版 search/app.js 回归不合格(未提交, 不影响本次推送):')
+                    for x in tail[-3:]:
+                        print('    ' + x)
+                else:
+                    print('  ✓ WIP 版 search/app.js 回归也合格(未提交)')
+        except FileNotFoundError:
+            fails.append('找不到 node，渲染器回归无法执行（不许绕过）')
+    else:
+        print('\n[渲染器回归] 渲染器未改动，跳过（分片闸门已覆盖）')
+
     # ---- 新库上线闸门（2026-11-28 起强制）----
     # 用户要求: 后续新上的库一律统一展示规范(CCDC 文案、卡片隐藏内部断言字段)。
     # 数据侧由 library_release_check.py 保证: 三处计数/分片索引/CCD 文案/code 唯一;

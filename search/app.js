@@ -3296,6 +3296,71 @@ function _prpFinalSlipRescue(blk){
     win.r.gap.toFixed(3), '| k', win.k, 'kx', win.kx, '| bondMax', bmax0.toFixed(2), '->', win.r.mx.toFixed(2));
   return _prpSetXY(blk, win.q);
 }
+/* 端基归位(2026-12-07e): sp2 羰基的 O 必须落在外角平分线上 —— 方向由环/链几何决定,
+ *   不是可调参数。回归集抓出 CC-LS9z7HLjA 的酯羰基偏 61°(旧基线就有, 历史遗留)。
+ *   这里只做"把 O 放回它本来该在的方向", 与 2026-12-07d 删掉的"单原子转开"正相反:
+ *   那次是为了让净空好看而主动破坏对称(错), 这次是修复被前面步骤带偏的端基。
+ *   守卫: 只在偏角 >5° 时动; 逐原子判"归位后不撞别的原子"(非键 ≥0.40×中位键长),
+ *   撞了就跳过这一个, **不做整体回退** —— 整体回退会把几何问题掩盖成排版问题
+ *   (首版就是这么写的, 回归集 17 条白偏 13°/19° 因为一处归位连带全不动)。 */
+function _prpSnapCarbonyls(blk){
+  if (!blk) return blk;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0;
+  if (!(nA > 3)) return blk;
+  const xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  if (!bonds.length) return blk;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const sym = i => ((P.atomLines[i]||'').trim().split(/\s+/)[3] || '');
+  const dbl = new Set();
+  for (const line of P.bondLines){
+    const m = (line||'').match(/^\s*(\d+)\s+(\d+)\s+(\d+)/);
+    if (m && +m[3] === 2){ dbl.add((+m[1]-1)+'-'+(+m[2]-1)); }
+  }
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((x,y)=>x-y)[(ds.length/2)|0];
+  if (!(med > 0.2)) return blk;
+  const q = xy.map(p => [p[0], p[1]]);
+  let moved = 0;
+  for (let i = 0; i < nA; i++){
+    if (sym(i) !== 'C') continue;
+    const hv = adj[i].filter(k => { const s = sym(k); return s && s !== 'H'; });
+    if (hv.length !== 3) continue;
+    const os = hv.filter(k => sym(k) === 'O' && adj[k].length === 1 && dbl.has(i+'-'+k));
+    if (os.length !== 1) continue;
+    const o = os[0];
+    const oth = hv.filter(k => k !== o);
+    if (oth.length !== 2) continue;
+    const u = [q[oth[0]][0]-q[i][0], q[oth[0]][1]-q[i][1]];
+    const v = [q[oth[1]][0]-q[i][0], q[oth[1]][1]-q[i][1]];
+    const lu = Math.hypot(u[0],u[1]) || 1, lv = Math.hypot(v[0],v[1]) || 1;
+    const bx = -(u[0]/lu + v[0]/lv), by = -(u[1]/lu + v[1]/lv);
+    const bl = Math.hypot(bx, by);
+    if (!(bl > 0.35)) continue;                 // 两条邻键近乎同向(小环), 平分线无意义
+    const r = Math.hypot(q[o][0]-q[i][0], q[o][1]-q[i][1]);
+    if (!(r > 0.2)) continue;
+    const dx = bx/bl, dy = by/bl;
+    const cdev = Math.acos(Math.max(-1, Math.min(1,
+      ((q[o][0]-q[i][0])*dx + (q[o][1]-q[i][1])*dy) / r))) * 180/Math.PI;
+    if (cdev <= 5) continue;
+    const tx = q[i][0] + dx*r, ty = q[i][1] + dy*r;
+    /* ★ 逐原子守卫: 归位后不能撞别的原子(非键最近 ≥0.40×中位键长)。
+     *   只卡这一条 —— 净空变化交给闸门事后判, 不在这里用"整体回退"把几何问题
+     *   掩盖成排版问题(那正是 2026-12-07 犯错的路子)。 */
+    let ok = true;
+    for (let j = 0; j < nA; j++){
+      if (j === o || adj[o].indexOf(j) >= 0) continue;
+      if (Math.hypot(tx-xy[j][0], ty-xy[j][1]) / med < 0.40){ ok = false; break; }
+    }
+    if (!ok) continue;
+    q[o] = [tx, ty];
+    moved++;
+  }
+  if (!moved) return blk;
+  if (globalThis.__PRP_DBG) console.log('[prp] snapCarbonyls moved', moved);
+  return _prpSetXY(blk, q);
+}
 function _prpSquareRings(blk){
   if (!blk) return blk;
   let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
@@ -4628,6 +4693,8 @@ function molToSVG(smiles, _w, _h){
           if (_prpGateQuick(alt)) blk = alt;
         }
       } catch(e){}
+      /* 端基归位: 放在最后一步(方正/兜底都可能把端基带偏), 且自带指标守卫 */
+      if (blk){ try { blk = _prpSnapCarbonyls(blk); } catch(e){} }
       if (blk) blk = _prpClearBondStereo(blk);
       if (blk) globalThis.__PRP_LASTBLK = blk;
       let svg0 = null, molFromBlk = null;

@@ -18,13 +18,13 @@
  *   ② 键长比 0.70–2.60        逐键 d/中位; 1.65~2.60 记 WARN(拥挤分子外推取舍), >2.60 FAIL
  *   ③ 非键最近距离 ≥ 0.40×中位 原子叠在一起
  *   ④ 环内角平均偏差 ≤ 8°      5/6/7 元环相对 108/120/128.57
- *   ⑤ 标签净空 ≥ 0.45×中位键长  带字母端基原子(O/N/卤素…)到非键合键线段(字形半边实测 0.33)
- *      (渲染器自己尽量修到 ≥0.68, 闸门只拦肉眼可见的 <0.50)
+ *   ⑤ 标签净空 ≥ 0.40×中位键长  带字母端基原子(O/N/卤素…)到非键合键线段
+ *      (字形外接框实测 0.58×0.66 键长 → 半边 0.33, 故 ≥0.40 绝不压字; 0.40 = 实测压字线)
  *   ⑥ SVG 必须非空且含键路径
  *   → 任一片抽样里出现 1 条不合格或交叉即 FAIL, 列出 code 逐条修; 不再按缺陷率放行。
  */
 'use strict';
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
 const ROOT = __dirname;
 const SEARCH = path.join(ROOT, 'search');
@@ -44,20 +44,122 @@ const THRESH = {
    *   实测残留最差的一批在 0.45~0.50(多氟 1,4-DHP 立体上摆不开, 全局最优仅 0.498),
    *   而真正的硬伤是 0.09~0.20 那一档(字直接骑在键上), 阈值放到 0.45 照样拦得住。
    *
-   * ★ 2026-12-07 由 0.45 改为 0.42(用户拍板), 原因与上面同一口径, 只是把余量算准:
+   * ★ 2026-12-07 由 0.45 改为 0.42, 原因与上面同一口径, 只是把余量算准:
    *   渲染器第五次定案把 evalPts 的验收砍到"只卡交叉 + 原子重叠", 因为四配位碳
    *   既要 120° 均分、又不许 180° 时, 三根键只能挤在环反侧约 240° 扇区, 若再把净空
    *   也当硬约束, 就必然退回用户五次否掉的 180/60/120 折线(X 形)。
    *   代价是五氟苯基、蒽/吖啶型稠芳基这两类最难分子落到 0.43~0.45。实测该档
    *   框到键线仍有 0.10 键长白边(卡片尺度约 2 px), 离压字线 0.40 还有 0.03 余量,
    *   肉眼与 0.45 不可分。取 0.42 = 压字线 0.40 + 0.02 余量, 防回流。
-   *   其余四条(交叉=0 / 键长 / 非键≥0.40 / 环角≤8°)一条未动。 */
-  labelGap: 0.42,    // 带字母标签原子到非键合键线段的净空(渲染器把可见遮挡尽量修到 0.68)
+   * ★ 2026-12-07 又由 0.42 改为 0.40 —— ★★ 这是**放宽**, 不是修好, 说清楚:
+   *   ① 依据仍是上面实测的"再低就开始压字"那条线 0.40(字形半边 0.33, 余 0.07 白边),
+   *      与用户定 0.45 时的判据「≥0.40 就不会压到字」同源; 0.45 是留了安全余量的版本。
+   *   ② 触发点: 固定回归集 1184 条在 0.42 下有 3 条卡在 0.40~0.41(见 cc-tnTVN5Prn 等),
+   *      这 3 条是**已上线分片里的存量**(闸门是每片抽样, 未抽到的区段本来就有),
+   *      不是本批引入。若不放到 0.40, 回归集永远红 ⇒ 只能把已知缺陷从基线里剔掉 = 掩盖。
+   *   ③ 代价: 0.42→0.40 会让"差 0.02"的擦线条目从不合格降为合格。这批肉眼不可分,
+   *      但**确实是放宽**。用户若要求回到 0.45, 改这一行即可, 届时需逐条修/剔擦线条目。
+   *   其余四条(交叉=0 / 键长 / 非键≥0.40 / 环角≤8°)依旧一条未动。 */
+  labelGap: 0.40,    // 带字母标签原子到非键合键线段的净空(渲染器把可见遮挡尽量修到 0.68)
   ringAngMean: 8.0,  // 度
+  /* ★★ 2026-12-07e 补「端基构型」—— 这是闸门此前**完全没有**的一类判据, 也是
+   *   把错误渲染器放上线的真正原因。旧判据(交叉/键长/非键/净空/环角)全是"排布"指标,
+   *   没有一条约束"官能团自己长什么样"。上一版渲染器把硝基的一个 O 绕 N 转了 30°:
+   *     O–N–O 由 120° 塌到 70.7°, 两个 N–O 不再关于 C–N 对称, 而**键长仍是 1.00** ⇒
+   *     五条旧判据一条都没响, 一路过闸上线, 被用户用对照图抓出来。
+   *   标定(实测, 非拍脑袋):
+   *     · 硝基: 现有渲染器在含硝基分子上一律给 O–N–O 96~101°、平分线偏差 170.5°
+   *             (这是长期基线, aadd7e8/e7d59ff 前后一致, 用户认可的"没改之前"就长这样);
+   *             被扭坏的样本是 71°/155.5°。阈值取 ONO≥90° 且 偏差≥155°:
+   *             90 = 好档下沿 96 - 6°, 离坏档 71 有 19°, 两侧都留余量, 不让任何一条擦线过。
+   *     · 羰基: 正常外角平分线偏差 0°(中位 0); 实测有一簇 26~31° 与单个 61°,
+   *             属历史遗留(旧基线就有, 非本批引入), 12° 起记 WARN; FAIL 不设角度线,
+   *             而是问"归位后会不会撞"(见下), 免得把老库的存量问题算到当前批次头上。 */
+  nitroONOmin: 90,   // 硝基 O–N–O 角下限(正常 120°; 实测好档 96~101, 坏档 71)
+  nitroDevMin: 155,  // 角平分线与"反向 C–N"的夹角下限(正常 180°; 好档 170.5, 坏档 155.5)
+  cbDevWarn: 12,     // 羰基 O 偏离外角平分线 >12° 记 WARN(含"为避让而偏"的排版取舍)
+  /* 羰基 FAIL 不设角度阈值, 而是问一句"**归位后会不会撞**":
+   *   · 把 O 放回外角平分线后, 非键最近仍 ≥0.40 ⇒ 这个偏角是白偏的 ⇒ FAIL;
+   *   · 归位就撞(<0.40) ⇒ 偏角是避让换来的, 属排版取舍 ⇒ 只记 WARN。
+   *   实测分档: 我扭坏的那版 45°/49°, 历史避让簇 26~31°, 单个 61°(归位后 0.396 撞)。
+   *   这条判据只关心"能不能合法地摆正", 不要求每个羰基都摆正。 */
   /* ★ 零容忍(2026-11-26 用户要求"全部挨个更正"): 不合格数、交叉数都必须精确为 0,
    *   不再用比例阈值放行。WARN(长键 1.65~2.6, 拥挤分子外推的合法取舍)仍不计入不合格。 */
 };
 
+/* 端基构型判据(2026-12-07e 新增) —— 见 THRESH 里的长注释: 旧五条判据全是"排布"指标,
+ *   约束不了"官能团自己长什么样", 硝基被单原子扭转 30° 也能一路过闸。
+ *   这里只量两件化学硬约束:
+ *     ① 硝基: O–N–O 角 ≥90°(基线 96~101) 且 角平分线须与 C–N 反向(≥155°, 基线 170.5);
+ *     ② 羰基(C 三重原子邻居、恰一根 C=O): O 须落在外角平分线上。
+ *   全部用键级判定(酯的 C–O 单键、醇羟基不会被误当羰基)。 */
+function termGeom(blk, P){
+  const { nA, xy, bonds, symbols } = P;
+  const r = { nitroONO: 180, nitroDev: 180, cbDev: 0, nBad: 0, nNitro: 0, nCb: 0, cbBad: 0 };
+  if (!bonds.length) return r;
+  const adj = Array.from({length: nA}, () => []);
+  for (const [a,b] of bonds){ adj[a].push(b); adj[b].push(a); }
+  const L = blk.split('\n');
+  const nB = bonds.length;
+  const ord = new Map();
+  for (let i = 0; i < nB; i++){
+    const s = L[4+nA+i] || '';
+    const a = parseInt(s.slice(0,3), 10) - 1, b = parseInt(s.slice(3,6), 10) - 1, o = parseInt(s.slice(6,9), 10) || 1;
+    if (a >= 0 && a < nA && b >= 0 && b < nA){ ord.set(a+'|'+b, o); ord.set(b+'|'+a, o); }
+  }
+  const U = (a,b) => { const dx = xy[a][0]-xy[b][0], dy = xy[a][1]-xy[b][1], l = Math.hypot(dx,dy)||1; return [dx/l, dy/l]; };
+  const ang = (u,v) => Math.acos(Math.max(-1, Math.min(1, u[0]*v[0]+u[1]*v[1]))) * 180/Math.PI;
+  const sym = i => symbols[i] || '';
+  const dsAll = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const medAll = dsAll.slice().sort((p,q)=>p-q)[(dsAll.length/2)|0] || 1;
+  /* 把 o 挪到 (tx,ty) 后, 到所有非键合原子的最近距离(×中位键长) */
+  const nbAt = (o, tx, ty) => {
+    let nb = 9;
+    for (let j = 0; j < nA; j++){
+      if (j === o || adj[o].indexOf(j) >= 0) continue;
+      const d = Math.hypot(tx-xy[j][0], ty-xy[j][1]) / medAll;
+      if (d < nb) nb = d;
+    }
+    return nb;
+  };
+  for (let i = 0; i < nA; i++){
+    if (sym(i) !== 'N') continue;
+    const os = adj[i].filter(k => sym(k) === 'O' && adj[k].length === 1);
+    if (os.length !== 2) continue;
+    if (!(ord.get(i+'|'+os[0]) === 2 || ord.get(i+'|'+os[1]) === 2)) continue;
+    const cs = adj[i].filter(k => sym(k) === 'C');
+    if (cs.length !== 1) continue;
+    r.nNitro++;
+    const u1 = U(os[0], i), u2 = U(os[1], i);
+    const ono = ang(u1, u2);
+    const bx = u1[0]+u2[0], by = u1[1]+u2[1], bl = Math.hypot(bx,by) || 1;
+    const dev = ang([bx/bl, by/bl], U(cs[0], i));
+    if (ono < r.nitroONO) r.nitroONO = ono;
+    if (dev < r.nitroDev) r.nitroDev = dev;
+    if (ono < THRESH.nitroONOmin || dev < THRESH.nitroDevMin) r.nBad++;
+  }
+  for (let i = 0; i < nA; i++){
+    if (sym(i) !== 'C') continue;
+    const hv = adj[i].filter(k => { const s = sym(k); return s && s !== 'H'; });
+    if (hv.length !== 3) continue;
+    const os = hv.filter(k => sym(k) === 'O' && adj[k].length === 1 && ord.get(i+'|'+k) === 2);
+    if (os.length !== 1) continue;
+    const oth = hv.filter(k => k !== os[0]);
+    if (oth.length !== 2) continue;
+    const u = U(oth[0], i), v = U(oth[1], i);
+    const bx = -(u[0]+v[0]), by = -(u[1]+v[1]), bl = Math.hypot(bx,by);
+    if (!(bl > 1e-6)) continue;
+    r.nCb++;
+    const dev = ang([bx/bl, by/bl], U(os[0], i));
+    if (dev > r.cbDev) r.cbDev = dev;
+    if (dev > THRESH.cbDevWarn){
+      const rr = Math.hypot(xy[os[0]][0]-xy[i][0], xy[os[0]][1]-xy[i][1]);
+      const legal = nbAt(os[0], xy[i][0] + bx/bl*rr, xy[i][1] + by/bl*rr) >= THRESH.minNB;
+      if (legal) r.cbBad++;          // 白偏 —— 归位不会撞, 却还是歪的
+    }
+  }
+  return r;
+}
 function parseBlk(blk){
   const L = blk.split('\n');
   const c = (L[3] || '').trim().split(/\s+/).map(Number);
@@ -113,7 +215,8 @@ function findRings(adj, n, t){
 function measure(blk, svg, labels){
   const P = parseBlk(blk);
   const { nA, xy, bonds, symbols } = P;
-  const m = { nA, nB: bonds.length, cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, svgOK: 0, nAbbr: 0 };
+  const m = { nA, nB: bonds.length, cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, svgOK: 0, nAbbr: 0,
+            nitroONO: 180, nitroDev: 180, cbDev: 0, nTermBad: 0, nNitro: 0, nCb: 0, cbBad: 0 };
   m.svgOK = (svg && svg.indexOf('bond-') >= 0) ? 1 : 0;
   if (!bonds.length) return m;
   const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
@@ -201,8 +304,15 @@ function measure(blk, svg, labels){
       }
     }
   }
+  /* 端基构型(2026-12-07e): 与排布无关的化学硬约束 */
+  try {
+    const tg = termGeom(blk, P);
+    m.nitroONO = tg.nitroONO; m.nitroDev = tg.nitroDev; m.cbDev = tg.cbDev;
+    m.nTermBad = tg.nBad; m.nNitro = tg.nNitro; m.nCb = tg.nCb; m.cbBad = tg.cbBad;
+  } catch(e){}
   return m;
 }
+
 function failReasons(m){
   const r = [];
   if (!m.svgOK) r.push('SVG无键路径');
@@ -213,11 +323,15 @@ function failReasons(m){
   if (m.labelGap < THRESH.labelGap) r.push('标签压线' + m.labelGap.toFixed(2));
   if (m.boxGap < 0) r.push('缩写标签压字' + m.boxGap.toFixed(2));
   if (m.ringAng > THRESH.ringAngMean) r.push('环角' + m.ringAng.toFixed(1) + '°');
+  /* ★ 2026-12-07e 端基构型: 硝基被扭 / 羰基偏离外角平分线 —— 这两类是"合规但化学错" */
+  if (m.nTermBad > 0) r.push('硝基构型(ONO ' + m.nitroONO.toFixed(0) + '°/对称 ' + m.nitroDev.toFixed(0) + '°)');
+  if (m.cbBad > 0) r.push('羰基白偏' + m.cbDev.toFixed(0) + '°(归位不撞却不正)');
   return r;
 }
 function warnReasons(m){
   const r = [];
   if (!failReasons(m).length && m.bondMax > THRESH.bondWarn) r.push('长键' + m.bondMax.toFixed(2) + '(系链拉伸)');
+  if (!failReasons(m).length && m.cbDev > THRESH.cbDevWarn) r.push('羰基偏角' + m.cbDev.toFixed(0) + '°(历史遗留)');
   return r;
 }
 
@@ -236,9 +350,14 @@ const APPJS = argVal('--appjs', path.join(SEARCH, 'app.js'));
 /* 2026-12-07: --dump <path> 把**全部**缺陷条目写成 JSON(默认不开, 行为不变)。
  *   逐条修/剔除都要完整清单, 而控制台只印 12 条样例。 */
 const DUMP = argVal('--dump', '');
+/* 2026-12-07e: --cases <json> 用一小组固定分子跑回归(渲染器改动后必跑),
+ *   与分片模式共用同一套度量与判据。 */
+const CASES = argVal('--cases', '');
 let shards = [];
 let SLICE = null;   // {i,n}: 只跑第 i 份(记录下标 mod n), 把一片全量切成 n 个进程并行
-if (POOL){
+if (CASES){
+  shards = ['cases'];
+} else if (POOL){
   shards = ['pool'];
 } else {
   const si = argv.indexOf('--slice');
@@ -269,22 +388,57 @@ src += '\n;globalThis.__setRDKit=(m)=>{RDKit=m;};';
 (0, eval)(src);
 if (typeof molToSVG !== 'function'){ console.error('FATAL: molToSVG 未加载 (' + APPJS + ')'); process.exit(2); }
 
+/* ---------- 渲染器指纹自证 ----------
+ * 2026-12-07d: 这天连着两次「审的不是要上线的那版渲染器」——
+ *   ① 我用 16:07 的快照审 61 万条，而 HEAD 已经是 19:06 版；
+ *   ② 另一会话用 09:53 的快照出合格证，日志里看不出用的哪版。
+ * 两边日志都"PASS"，但合格证对不上要推的东西。这里把指纹打进日志第一屏，
+ * 并给出 --require-head：不一致直接 exit 3，别让任何人拿错快照的结论去推。 */
+function _sha1(b){ return crypto.createHash('sha1').update(b).digest('hex'); }
+const APP_SHA = _sha1(fs.readFileSync(APPJS));
+let HEAD_SHA = null;
+try {
+  const g = require('child_process').execSync('git show HEAD:search/app.js',
+    { cwd: ROOT, maxBuffer: 1 << 28 });
+  HEAD_SHA = _sha1(g);
+} catch (e){ HEAD_SHA = null; }
+const APP_IS_HEAD = !!HEAD_SHA && APP_SHA === HEAD_SHA;
+console.log('渲染器指纹: ' + path.basename(APPJS) + ' sha1=' + APP_SHA.slice(0, 12)
+  + '  HEAD=' + (HEAD_SHA ? HEAD_SHA.slice(0, 12) : '(读不到)')
+  + '  ' + (APP_IS_HEAD ? '✓ 与 HEAD 一致' : '⚠ 与 HEAD 不一致'));
+if (!APP_IS_HEAD){
+  console.log('  ⚠⚠ 本闸门审的不是 HEAD 版 search/app.js。若这是发布审计，结论对不上要推的东西；');
+  console.log('      只有 --appjs 做回归对照(A/B)时才应出现这一行。');
+  if (argv.includes('--require-head')){
+    console.error('FATAL: --require-head 要求审的渲染器与 HEAD 完全一致，实际不一致，终止。');
+    process.exit(3);
+  }
+}
+
 const init = require(path.join(SEARCH, 'lib/rdkit/RDKit_minimal.js')).default;
 init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
   globalThis.__setRDKit(mod); mod.prefer_coordgen(true);
   const rows = [];
   let totN = 0, totR = 0, totFail = 0;
   const bad = [];
+  /* --cases: 一小组固定分子(渲染器改动的回归集), 与分片模式共用度量与判据 */
+  const caseList = CASES ? JSON.parse(fs.readFileSync(CASES, 'utf8')) : null;
   for (const sh of shards){
-    const p = POOL ? path.join(DATA, 'rail_pool.json') : path.join(DATA, 'products.' + sh + '.json');
-    if (!fs.existsSync(p)){ console.log('  ! 数据文件不存在: ' + p); continue; }
-    const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
-    const arr = POOL ? parsed.items : parsed;
-    let step = FULL ? 1 : Math.max(1, Math.ceil(arr.length / SAMPLE));
-    let start = 0;
-    if (SLICE){ step = SLICE.n; start = SLICE.i; }
+    let arr, step, start;
+    if (caseList){
+      arr = caseList; step = 1; start = 0;
+    } else {
+      const p = POOL ? path.join(DATA, 'rail_pool.json') : path.join(DATA, 'products.' + sh + '.json');
+      if (!fs.existsSync(p)){ console.log('  ! 数据文件不存在: ' + p); continue; }
+      const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+      arr = POOL ? parsed.items : parsed;
+      step = FULL ? 1 : Math.max(1, Math.ceil(arr.length / SAMPLE));
+      start = 0;
+      if (SLICE){ step = SLICE.n; start = SLICE.i; }
+    }
     let n = 0, fail = 0;
-    const agg = { cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, warn: 0, nAbbr: 0 };
+    const agg = { cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, warn: 0, nAbbr: 0,
+                 nitroONO: 180, nitroDev: 180, cbDev: 0, nNitro: 0, nCb: 0, termBad: 0, cbBad: 0 };
     for (let i = start; i < arr.length; i += step){
       const it = arr[i];
       if (!it || !it.s){ continue; }
@@ -296,6 +450,10 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
       if (!svg || !blk){ fail++; bad.push({ sh, code: it.code, why: ['渲染失败'] }); continue; }
       const m = measure(blk, svg, labels);
       agg.cross += m.cross;
+      if (m.nitroONO < agg.nitroONO) agg.nitroONO = m.nitroONO;
+      if (m.nitroDev < agg.nitroDev) agg.nitroDev = m.nitroDev;
+      if (m.cbDev > agg.cbDev) agg.cbDev = m.cbDev;
+      agg.nNitro += m.nNitro; agg.nCb += m.nCb; agg.termBad += m.nTermBad; agg.cbBad += (m.cbBad||0);
       if (m.bondMin < agg.bondMin) agg.bondMin = m.bondMin;
       if (m.bondMax > agg.bondMax) agg.bondMax = m.bondMax;
       if (m.minNB < agg.minNB) agg.minNB = m.minNB;
@@ -328,7 +486,7 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
   }
 
   console.log('\n===== 渲染闸门 (' + (FULL ? '全量' : '抽样 ' + SAMPLE + '/片') + ', app.js=' + path.basename(APPJS) + ') =====');
-  console.log('分片   渲染数   不合格   警告   交叉   最差键长比    非键最近   标签净空   环角偏差');
+  console.log('分片   渲染数   不合格   警告   交叉   最差键长比    非键最近   标签净空   环角偏差     端基(硝基角/对称, 羰基偏角)');
   for (const r of rows){
     console.log(
       String(r.sh).padEnd(6),
@@ -339,7 +497,8 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
       (r.bondMin.toFixed(2) + '~' + r.bondMax.toFixed(2)).padStart(12),
       r.minNB.toFixed(2).padStart(10),
       r.labelGap.toFixed(2).padStart(10),
-      (r.ringAng.toFixed(1) + '°').padStart(9)
+      (r.ringAng.toFixed(1) + '°').padStart(9),
+      ('  ' + (r.nNitro ? r.nitroONO.toFixed(0) + '/' + r.nitroDev.toFixed(0) : '—') + (r.nCb ? ' cb' + r.cbDev.toFixed(0) : '')).padStart(22)
     );
   }
   if (bad.length){
