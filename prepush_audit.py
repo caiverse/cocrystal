@@ -228,7 +228,11 @@ def main():
         if not os.path.exists(gate):
             fails.append('缺少 render_gate.js，渲染闸门无法执行')
         else:
-            cmd = ['node', gate, '--shards'] + [str(i) for i in shards]
+            # ★ 2026-12-07c 修致命 bug: 原来这里就拼了 `--shards <全部 38 片>`, 分组时又追加
+            #   一个 `--shards <本组>`, 而 render_gate.js 只认**第一个** --shards ⇒ 8 个进程
+            #   各自把 38 片全渲一遍(8 × 44,165 = 35 万条), 审计从 20 分钟变成 4 小时,
+            #   日志里还会看到"每组都在渲全部分片"的怪象。分片列表只在 sub 里拼一次。
+            cmd = ['node', gate]
             # ★ 2026-12-07 修口径: 闸门必须审「本次要上线的那份渲染器」= 推送提交里的 search/app.js。
             #   旧实现直接吃工作区 search/app.js，一旦别的会话正在把它改成半成品(WIP)，
             #   别人的中间状态就会被算到本批数据头上（香豆素四路线实测: 工作区 WIP 报 1,431 条不合格,
