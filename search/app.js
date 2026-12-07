@@ -5524,6 +5524,26 @@ function onSortChange(){
 }
 
 /* ---------- 渲染 ---------- */
+/* 试剂字段里的 SMILES 不上卡片(2026-12-07 用户要求: 只留名称 + CAS)。
+ * 原始 a 形如 "2,4-二氯苯甲酸 (CAS 50-84-0, OC(=O)c1ccc(Cl)cc1Cl); 3-氨基-1H-1,2,4-三唑 (CAS 61-82-5, Nc1n[nH]cn1)"
+ * → "2,4-二氯苯甲酸 (CAS 50-84-0); 3-氨基-1H-1,2,4-三唑 (CAS 61-82-5)"。
+ * ★ 只删"看起来像 SMILES"的尾段。全库有 44,000 条是
+ *   "H₂O (P–O–C 环水解开环, 80–95 °C)" 这类注释, 逗号后不是 SMILES, 一刀切会删掉说明文字。
+ * 判据: 纯 ASCII 的 SMILES 字符集 + 至少含 = # [ ] ( ) @ + 之一, 或含数字且含小写芳香原子。
+ *   "80–95 °C"(含 ° –) / "98%"(无 =#()@+ 无小写) / "AR" 都不会被误判。 */
+function _stripReagentSmiles(a){
+  if (typeof a !== 'string' || a.indexOf(', ') < 0) return a;
+  const isSmiles = t => /^[A-Za-z0-9@+\-\[\]()=#$:\/\\%.*]+$/.test(t)
+    && (/[=#\[\]()@]/.test(t) || (/\d/.test(t) && /[a-z]/.test(t)));
+  return a.split('; ').map(p => {
+    const close = p.lastIndexOf(')');
+    if (close < 0) return p;
+    const cut = p.lastIndexOf(', ');
+    if (cut < 0 || cut > close) return p;
+    return isSmiles(p.slice(cut + 2, close).trim()) ? p.slice(0, cut) + ')' : p;
+  }).join('; ');
+}
+
 function cardHTML(r, idx){
   const qi = (idx != null) ? idx : -1;
   const f = r.f || '';
@@ -5542,7 +5562,7 @@ function cardHTML(r, idx){
       + `<span class="pk">产品代码</span><code>${escapeHTML(r.code)}</code>`
       + `<span class="pcopy">复制</span></div>`
     : '';
-  const reagents = r.a ? `<div class="kv"><span class="k">试剂</span><span>${escapeHTML(r.a)}</span></div>` : '';
+  const reagents = r.a ? `<div class="kv"><span class="k">试剂</span><span>${escapeHTML(_stripReagentSmiles(r.a))}</span></div>` : '';
   const ccdc = r.d ? `<div class="ccdc">CCDC：${escapeHTML(r.d)}</div>` : '';
   let extra = '';
   if (r.x && Object.keys(r.x).length){
