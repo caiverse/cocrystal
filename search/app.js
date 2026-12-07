@@ -92,6 +92,29 @@ async function initRDKit(){
  * 环检测: "真正悬挂的末端环"(单连接点、不与它环融合、去环后其余连通、取代基≤12 原子)会被处理;
  *   取代基里再含悬挂环(苄氧基/苯硫基苯基等联芳基)由"嵌套作业"处理: 元素归最内层、rotate 组嵌套复合。 */
 function _prpParseV2000(blk){ const L=blk.split('\n'); const c=L[3].trim().split(/\s+/).map(Number); const nA=c[0],nB=c[1]; return {nAtoms:nA,nBonds:nB,atomLines:L.slice(4,4+nA),bondLines:L.slice(4+nA,4+nA+nB)}; }
+/* 2026-12-07g 调试用: 在流程各节点打印硝基 O–N–O。
+ *   硝基被压扁(path: 60°/89°)时, 只有逐个节点测量才能定位是哪一步动了环原子却没带上端基 O。 */
+function _prpDbgONO(blk, tag){
+  if (!globalThis.__PRP_DBG || !blk) return;
+  try {
+    const P = _prpParseV2000(blk), nA = P.nAtoms|0, xy = _prpXYOf(P);
+    if (!xy) return;
+    const adj = _prpBuildAdj(P.bondLines, nA);
+    const sym = i => ((P.atomLines[i]||'').trim().split(/\s+/)[3]||'');
+    const out = [];
+    for (let i=0;i<nA;i++){
+      if (sym(i)!=='N') continue;
+      const os = adj[i].filter(j=>sym(j)==='O');
+      if (os.length!==2) continue;
+      const v1=[xy[os[0]][0]-xy[i][0],xy[os[0]][1]-xy[i][1]], v2=[xy[os[1]][0]-xy[i][0],xy[os[1]][1]-xy[i][1]];
+      const l1=Math.hypot(...v1), l2=Math.hypot(...v2);
+      if (!(l1>1e-6 && l2>1e-6)) continue;
+      const c = Math.max(-1,Math.min(1,(v1[0]*v2[0]+v1[1]*v2[1])/(l1*l2)));
+      out.push('N'+(i+1)+'='+(Math.acos(c)*180/Math.PI).toFixed(1)+'°');
+    }
+    if (out.length) console.log('[ONO] '+tag+'  '+out.join('  '));
+  } catch(e){}
+}
 /* 端基键长度修正(**双向**): 过短拉到中位, 过长压回中位(只动度=1 的原子, 只沿原键方向)。
  * 起因(2026-11-05 用户: "C=O 双键一个被画成特别长, 一个被画成那么短"):
  *   坐标生成器偶发把某个**端基键**压到 0.8 Å(中位 1.5) 或拉到 2.5 倍, 画出来就是半截/一长条。
@@ -153,7 +176,19 @@ function _prpLengthenTerminalBonds(blk){
      * 单键端基(C/F/Cl/Br 这类可自由旋转的)才允许大角度; 双键端基(=O 之类)只在 ±30° 内偏,
      *   否则羰基会被摆到环的另一侧, 看着别扭(化学上没错, 但不像人画的)。 */
     const isMulti = (parseInt((L[4+nA+bIdx[k]]||'').slice(6,9), 10) || 1) > 1;
-    const MAX_DEG = isMulti ? 30 : 180;
+    /* ★★ 2026-12-07g 硝基的 N–O 端基只许**沿原方向**伸缩, 不许改指向。
+     *   实际链条(610,236 条全交叉实测, 511 条不合格由此而来):
+     *   RDKit 描绘器把硝基一根 N–O 画成 0.98(中位 1.50) ⇒ 越过 0.85~1.25 区间 ⇒ 本函数来修;
+     *   而该键是**单键**, 旧判据给它 MAX_DEG=180 ⇒ 为了躲拥挤把这个 O 绕 N 偏转,
+     *   O–N–O 从 113.0° 直接掉到 89.0°, 再被 _prpSquareRings 的网格归位压到 60.0°。
+     *   硝基 N 是 sp2, 两个 N–O 的相对方位由杂化固定, 与"单键可自由旋转"不是一回事。
+     *   其它单键端基(C/F/Cl/Br)照旧放开: 绕单键转只改二面角, 不改内角。 */
+    const symOfAt0 = q => (((L[4+q]||'').trim().split(/\s+/)[3]) || '');
+    let nTermO = 0;
+    if (symOfAt0(j) === 'N'){
+      for (let t = 0; t < nA; t++) if (nb[t].length === 1 && nb[t][0] === j && symOfAt0(t) === 'O') nTermO++;
+    }
+    const MAX_DEG = (nTermO >= 2) ? 12 : (isMulti ? 30 : 180);
     let np = null, bestLoose = null, bestClr = -1;
     const tryAt = (pt) => {
       const cl = clearOf(pt, k);
@@ -315,7 +350,27 @@ function _prpScoreBlk(blk){
     const bl = _prpBondsOf(P.bondLines, nA);
     if (bl.length > 2) crossPen = 80 * _prpCrossCount(xy, bl);
   }
-  return 100*bondPen + 2*angMean + 20*overPen + crossPen + labelPen;
+  /* ⑥ 端基构型(2026-12-07g): 硝基 N 是 sp2, 两个 N–O 的相对方位由杂化定死, 不是排版参数。
+   *   实测 1,2-二硝基苯基: coordgen(A) 把一根 N=O 摆成 O–N–O 82°, depictor(E) 是 121.7°,
+   *   而 A/E 择优此前只看交叉/键长/净空/压线 ⇒ 选了"版式更顺、化学错"的 A, 下游所有
+   *   方正/兜底都在错的坐标上继续加工。每条硝基变形罚 400: 压过交叉(80/处)与压线
+   *   (上限约 300), 但不至于盖过键长崩塌。化学正确必须优先于版式好看。 */
+  let nitroPen = 0;
+  if (nA <= 140){
+    const sl = k => ((P.atomLines[k]||'').trim().split(/\s+/)[3] || '');
+    for (let i = 0; i < nA; i++){
+      if (sl(i) !== 'N') continue;
+      const os = adj[i].filter(k => sl(k) === 'O' && adj[k].length === 1);
+      if (os.length !== 2) continue;
+      const v1 = [xy[os[0]][0]-xy[i][0], xy[os[0]][1]-xy[i][1]];
+      const v2 = [xy[os[1]][0]-xy[i][0], xy[os[1]][1]-xy[i][1]];
+      const l1 = Math.hypot(v1[0], v1[1]) || 1, l2 = Math.hypot(v2[0], v2[1]) || 1;
+      const c = (v1[0]*v2[0] + v1[1]*v2[1]) / (l1*l2);
+      const ono = Math.acos(Math.max(-1, Math.min(1, c))) * 180/Math.PI;
+      if (ono < 90) nitroPen += 400;
+    }
+  }
+  return 100*bondPen + 2*angMean + 20*overPen + crossPen + labelPen + nitroPen;
 }
 /* 带字母标签的原子(O/N/S/卤素…)到**非键合键线段**的最近净空(单位: 中位键长)。
  * 与 _prpScoreBlk 的 labelPen 同一口径, 但只取最差的一处并额外带回原子/键编号,
@@ -1791,16 +1846,6 @@ function _prpFixLabelGap(blk){
   for (let i = 0; i < nA; i++){
     const s = symOf(i);
     if (s === 'C' || s === 'H' || !s || adj[i].length !== 1) continue;
-    /* ★★ 2026-12-07g 只允许**卤素**端基单独扭转。
-     *   起因: 610,236 条香豆素路线D 全交叉在闸门上 1,065 条不合格, 实测硝基 O–N–O 正好 60.0°
-     *   与 89.0° —— 而正常值 120.0°。120−60=60、120−31=89, 一一对应本行 angles 里的 ±30/±60,
-     *   即"把硝基一个 O 绕 N 转过去"。端基 O 只连一个原子, 绕母原子一转就是在**改键角**:
-     *   · 硝基 O 转 60° → O–N–O 120°→60°, 化学上不可能;
-     *   · 羰基 O 转 10~20° → 离开外角平分线, 后面 _prpSnapCarbonyls 想归位还被 0.40 守卫挡住;
-     *   而键长仍是 1.00、无交叉、无过近, 旧五条判据一条都不响 —— 典型的"合规但化学错"。
-     *   cfb6553 已从 _prpFinalSlipRescue 删过同一招(用户用对照图抓出来的), 这里是漏网的副本。
-     *   保留卤素(F/Cl/Br/I): 它们绕母原子转只改二面角, 不改内角, 正是 CF3 里 F–F 贴住时的解法。 */
-    if ('FClBrI'.indexOf(s) < 0) continue;
     for (const deg of angles) ops.push([{ atoms: new Set([i]), center: adj[i][0], deg }]);
   }
   if (!ops.length) return blk;
@@ -3187,6 +3232,35 @@ function _prpGateQuick(blk){
   if (_prpLabelGapInfo(P, xy, med, adj, bonds, 0.41).gap < 0.42) return false;
   if (Math.max(...ds)/med > 2.60 || Math.min(...ds)/med < 0.70) return false;
   if (_prpRingAngOf(blk) > 8.0) return false;
+  /* ★ 端基构型守卫(2026-12-07g): 本函数是「方正版 vs 方正前版」二者择优的裁决者,
+   *   而它此前只看几何指标 —— 实测 30 条二硝基分子因此被换回方正前的版本, 硝基 O–N–O
+   *   80~82°(化学上 sp2 硝基不可能), 只因为那一版净空好 0.001。硝基 N 的杂化定死两个
+   *   N–O 的相对方位, 属硬错误, 必须与几何指标同级, 不准被"净空更好"抵掉。 */
+  const sym = i => ((P.atomLines[i]||'').trim().split(/\s+/)[3] || '');
+  if (!_prpNitroOk(xy, adj, nA, sym)) return false;
+  return true;
+}
+/* 硝基构型快速判据: O–N–O ≥90° 且 平分线与 C–N 反向 ≥155°(与 render_gate.js::termGeom 同口径) */
+function _prpNitroOk(xy, adj, nA, sym){
+  for (let i = 0; i < nA; i++){
+    if (sym(i) !== 'N') continue;
+    const os = adj[i].filter(j => sym(j) === 'O' && adj[j].length === 1);
+    if (os.length !== 2) continue;
+    const cs = adj[i].filter(j => sym(j) === 'C');
+    if (!cs.length) continue;
+    const v1 = [xy[os[0]][0]-xy[i][0], xy[os[0]][1]-xy[i][1]];
+    const v2 = [xy[os[1]][0]-xy[i][0], xy[os[1]][1]-xy[i][1]];
+    const l1 = Math.hypot(v1[0], v1[1]) || 1, l2 = Math.hypot(v2[0], v2[1]) || 1;
+    const c = (v1[0]*v2[0] + v1[1]*v2[1]) / (l1*l2);
+    if (Math.acos(Math.max(-1, Math.min(1, c))) * 180/Math.PI < 90) return false;
+    const bx = v1[0]/l1 + v2[0]/l2, by = v1[1]/l1 + v2[1]/l2;
+    const cn = [xy[cs[0]][0]-xy[i][0], xy[cs[0]][1]-xy[i][1]];
+    const bl = Math.hypot(bx, by), cl = Math.hypot(cn[0], cn[1]);
+    if (bl > 1e-6 && cl > 1e-6){
+      const cb = (bx*cn[0] + by*cn[1]) / (bl*cl);
+      if (Math.acos(Math.max(-1, Math.min(1, cb))) * 180/Math.PI < 155) return false;
+    }
+  }
   return true;
 }
 /* ★ 2026-12-07 末端兜底：方正终段会把悬挂环系重新摆回 60° 网格，ortho,ortho′-二取代
@@ -3372,6 +3446,82 @@ function _prpSnapCarbonyls(blk){
   if (globalThis.__PRP_DBG) console.log('[prp] snapCarbonyls moved', moved);
   return _prpSetXY(blk, q);
 }
+/* ★★ 2026-12-07g 非键间距兜底: 端基/取代基与别的原子贴到 0.40 线时, 把**对方所在的悬挂基团**
+ *   绕其 ipso 键做 0.5~3° 的微转, 取"最近非键距离变大且不新增交叉"的那一档。
+ *   为什么必须动悬挂基团而不是动端基: 实测那 55 条里贴住的碳位于端基的**外推方向**上,
+ *   把端基往外推只会更近(上一版就栽在这)。
+ *   为什么是小角度: 0.5~3° 在卡片尺度上位移 ≈0.02~0.13 个键长, 肉眼不可辨,
+ *   而流程原本**只优化标签净空, 从来不优化非键最近距离**, 所以这类分子一直卡在 0.396~0.400。
+ *   调用点: _prpSnapCarbonyls 之后, 最后一步。 */
+function _prpMinNBRescue(blk, floor){
+  if (!blk) return blk;
+  const T = floor || 0.44;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0;
+  if (!(nA > 5)) return blk;
+  let xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  if (bonds.length < 2) return blk;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  let sysList = []; try { sysList = _prpPendantSystems(adj, nA); } catch(e){ sysList = []; }
+  if (!sysList.length) return blk;
+  /* ★ 每个悬挂环系要连**挂在环上的取代基**一起转: _prpPendantSystems 的 S 只含环原子,
+   *   直接转 S 会把硝基 N 带走而不带两个 O ⇒ O–N–O 立刻被压扁(实测 82°×30 条)。
+   *   刚性旋转的正确集合 = "从 ipso 的母核侧进不去的全部原子":
+   *   从 pivot 出发、不进 S 做 BFS 得到母核侧, 其余即 S + 其上所有取代基。 */
+  for (const sy of sysList){
+    const piv0 = adj[sy.ipso].find(a => !sy.S.has(a));
+    if (piv0 === undefined){ sy.ext = sy.S; continue; }
+    const outside = new Set([piv0]);
+    const st = [piv0];
+    while (st.length){
+      const v = st.pop();
+      for (const w of adj[v]) if (!sy.S.has(w) && !outside.has(w)){ outside.add(w); st.push(w); }
+    }
+    const ext = new Set();
+    for (let a = 0; a < nA; a++) if (!outside.has(a)) ext.add(a);
+    sy.ext = ext;
+  }
+  const medOf = p => {
+    const d = bonds.map(([a,b]) => Math.hypot(p[a][0]-p[b][0], p[a][1]-p[b][1])).sort((x,y)=>x-y);
+    return d[(d.length/2)|0] || 1;
+  };
+  let acts = 0;
+  for (let round = 0; round < 4; round++){
+    const med = medOf(xy);
+    let mn = 9, pr = null;
+    for (let i = 0; i < nA; i++) for (let j = i+1; j < nA; j++){
+      if (adj[i].indexOf(j) >= 0) continue;
+      const d = Math.hypot(xy[i][0]-xy[j][0], xy[i][1]-xy[j][1]) / med;
+      if (d < mn){ mn = d; pr = [i, j]; }
+      }
+    if (!pr || mn >= T) break;
+    let best = null;
+    for (const s of sysList){
+      if (s.S.size > 40) continue;
+      if (s.S.has(pr[0]) === s.S.has(pr[1])) continue;     // 两点必须在基团内外两侧
+      for (const deg of [0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 3, -3]){
+        const th = deg * Math.PI / 180, ca = Math.cos(th), sa = Math.sin(th);
+        const bx = xy[s.ipso][0], by = xy[s.ipso][1];
+        const q = xy.map(p => [p[0], p[1]]);
+        for (const a of (s.ext || s.S)){
+          const ux = xy[a][0]-bx, uy = xy[a][1]-by;
+          q[a] = [bx + ca*ux - sa*uy, by + sa*ux + ca*uy];
+        }
+        const nb = _prpMinNB(q, bonds, nA);              // 不传 thr —— 要真最小值, 传了会早退
+        if (!(nb > mn + 1e-6)) continue;
+        if (_prpCrossCount(q, bonds) > 0) continue;
+        if (!best || nb > best.nb) best = { nb, q };
+        break;                                           // 每个基团取最小可行角
+      }
+    }
+    if (!best) break;
+    xy = best.q; acts++;
+  }
+  if (!acts) return blk;
+  if (globalThis.__PRP_DBG) console.log('[prp] minNBRescue acts', acts);
+  return _prpSetXY(blk, xy);
+}
 function _prpSquareRings(blk){
   if (!blk) return blk;
   let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
@@ -3380,6 +3530,19 @@ function _prpSquareRings(blk){
   const xy0 = _prpXYOf(P); if (!xy0) return blk;
   const bonds = _prpBondsOf(P.bondLines, nA);
   const adj = _prpBuildAdj(P.bondLines, nA);
+  /* ★★ 2026-12-07g 硝基氮的端基键不得参与「外键角度网格归位」。
+   *   实测(香豆素路线D 610,236 条全交叉, 缺陷 1,065 条): 该步把 N–O 单键从 -59° 吸附到网格
+   *   -90°, 而另一个 O 在 -30° ⇒ O–N–O 塌成 60.0°(正常 120.0°); 另有 89.0° 一批同因。
+   *   N 是 sp2, 两个 N–O 的相对方位由杂化决定, 不是排版可调参数 ——
+   *   网格归位只该动"能自由旋转"的键。这类变形键长仍 1.00、无交叉、无过近,
+   *   旧五条判据(交叉/键长/非键/净空/环角)一条都不会响, 全靠 2026-12-07 新加的端基构型判据才抓到。 */
+  const symAt = i => ((P.atomLines[i]||'').trim().split(/\s+/)[3] || '');
+  const nitroN = new Set();
+  for (let a = 0; a < nA; a++){
+    if (symAt(a) !== 'N') continue;
+    const to = adj[a].filter(j => symAt(j) === 'O' && adj[j].length === 1);
+    if (to.length >= 2) nitroN.add(a);
+  }
   const medOf = pts => {
     const d = bonds.map(([a,b]) => Math.hypot(pts[a][0]-pts[b][0], pts[a][1]-pts[b][1])).sort((x,y)=>x-y);
     return d[(d.length/2)|0] || 1;
@@ -3892,6 +4055,8 @@ function _prpSquareRings(blk){
      *   所以第一轮放宽到 45°, sp2 / 环羰基之后用 maxD=16 再补跑一轮(只补小角度, 不重构)。 */
     const runJobs = (maxD) => {
     for (const [j0, j1] of jobs){
+      /* 硝基 N–O 键跳过: 见本函数开头 nitroN 的说明(会把 ONO 塌成 60°)。 */
+      if (nitroN.has(j0) || nitroN.has(j1)) continue;
       /* ★ 只转"较小一侧"(e), 支点 = 另一侧端点(s)。
        *   不能反过来按"环原子端"选侧(2026-12-07 实测 DGB000023 苯氧基 O-C(芳基) 键):
        *   O 同时连着内环与外环, 绕芳环端转会把"母核+内环"34 个原子当子树, 整图被拧 5°,
@@ -4615,7 +4780,7 @@ function molToSVG(smiles, _w, _h){
        *   coordgen 则偶发把**非端基** C-C 拉到 2.5 倍(4-[2-烷氧基苯基亚甲基氨基]苯甲酸一族)。
        *   故两份都算、逐分子打分取优(_prpPickBlk), 不是固定用哪一个。 */
       let blkE = null;
-      try { mol.set_new_coords(true); blkE = mol.get_molblock(); } catch(e){ blkE = null; }
+      try { mol.set_new_coords(true); blkE = mol.get_molblock(); } catch(e){ blkE = null; } _prpDbgONO(blkE, 'raw-E(before-lengthen)');
       if (blkA) blkA = _prpLengthenTerminalBonds(blkA);
       if (blkE) blkE = _prpLengthenTerminalBonds(blkE);
       let blk = _prpPickBlk([blkA, blkE]);
@@ -4706,6 +4871,8 @@ function molToSVG(smiles, _w, _h){
       } catch(e){}
       /* 端基归位: 放在最后一步(方正/兜底都可能把端基带偏), 且自带指标守卫 */
       if (blk){ try { blk = _prpSnapCarbonyls(blk); } catch(e){} }
+      /* 最后一道: 非键间距兜底(把对方所在悬挂基团微转 0.5~3°, 只求最近非键距离达标) */
+      if (blk){ try { blk = _prpMinNBRescue(blk, 0.41); } catch(e){} }
       if (blk) blk = _prpClearBondStereo(blk);
       if (blk) globalThis.__PRP_LASTBLK = blk;
       let svg0 = null, molFromBlk = null;
