@@ -3249,26 +3249,13 @@ function _prpFinalSlipRescue(blk){
       if (r) best.push({ k: 0.5 + Math.abs(deg)/120 + Math.abs(kx)*0.2, kx, r, q });
     }
   }
-  /* 整环搬不动的两类补招：
-   *  ① 端基卤素/氧单独绕挂点扭转 —— 四氟苯基的邻位 F 与另一芳环边线只有 0.39 时,
-   *     整个环刚性平移完全无效(相对几何不变), 只有把那个 F 自己转开才有解。
-   *  ② 两个环系**同时**搬 —— 夹在中间互相顶住的分子(四氟苯基 × 三甲氧基苯基),
-   *     单独谁都不够, 一起让位才出得来。 */
-  const symAt = k => ((P.atomLines[k]||'').trim().split(/\s+/)[3] || '');
-  for (let i = 0; i < nA; i++){
-    if (adj[i].length !== 1) continue;
-    const sy = symAt(i);
-    if (!sy || sy === 'C' || sy === 'H') continue;
-    for (const deg of [-60,-45,-30,-20,20,30,45,60]){
-      const q = xy.map(p => [p[0], p[1]]);
-      const th = deg*Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
-      const px = xy[adj[i][0]][0], py = xy[adj[i][0]][1];
-      const vx = xy[i][0]-px, vy = xy[i][1]-py;
-      q[i] = [px + ca*vx - sa*vy, py + sa*vx + ca*vy];
-      const r = check(q);
-      if (r) best.push({ k: 0.05, kx: 0, r, q });     // k 记小值: 优先于整环搬移
-    }
-  }
+  /* ★★ 2026-12-07d 删掉「端基卤素/氧单独绕挂点扭转」这一招 —— 它是化学错误, 已上线并被抓。
+   *   由 8 张对照图实证: 硝基 a30(O) 绕 N 转 30° 后, O–N–O 由对称的 100.7° 塌成 70.7°,
+   *   两个 N–O 不再关于 C–N 对称 ⇒ 用户一眼看出"硝基变形"; 同理羰基 O 被转离外角平分线。
+   *   键长仍是 1.00, 所以当时的闸门(净空/键长/交叉/环角)一条都没拦住。
+   *   铁律: 端基的键**方向**由杂化与环几何决定, 不是可调参数。sp2 端基(=O/≡N 上那根)
+   *   只能落在外角平分线上, 硝基的 O–N–O 角平分线必须与 C–N 反向。
+   *   所以只保留"整组刚性搬移/转动"(环系连同其上所有取代基一起动), 单个原子绝不单独转。 */
   if (sysList.length >= 2 && sysList.length <= 4){
     const g = [];
     for (const sys of sysList){
