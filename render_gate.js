@@ -233,6 +233,9 @@ const PROG = argv.includes('--progress');   // 每片跑完立刻打一行(长�
 const POOL = argv.includes('--pool');   // 首页代表池 rail_pool.json (293 类代表)
 const SAMPLE = +(argVal('--sample', 1200));
 const APPJS = argVal('--appjs', path.join(SEARCH, 'app.js'));
+/* 2026-12-07: --dump <path> 把**全部**缺陷条目写成 JSON(默认不开, 行为不变)。
+ *   逐条修/剔除都要完整清单, 而控制台只印 12 条样例。 */
+const DUMP = argVal('--dump', '');
 let shards = [];
 let SLICE = null;   // {i,n}: 只跑第 i 份(记录下标 mod n), 把一片全量切成 n 个进程并行
 if (POOL){
@@ -303,7 +306,7 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
       const rs = failReasons(m);
       /* 2026-12-07b: 原来只留 40 条, 全量扫 29 万条时清单不全, 无法逐条修/剔除。
          现在**全部收集**(s 只给前 500 条留样, 免得几十万条 SMILES 撑爆内存)。 */
-      if (rs.length){ fail++; bad.push({ sh, code: it.code, why: rs, s: bad.length < 500 ? it.s : null }); }
+      if (rs.length){ fail++; bad.push({ sh, code: it.code, why: rs, s: (DUMP || bad.length < 500) ? it.s : null }); }
       else { const ws = warnReasons(m); if (ws.length) agg.warn++; }
     }
     rows.push({ sh, n, fail, ...agg });
@@ -352,6 +355,8 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
       } catch(e){ console.log('  写清单失败: ' + e.message); }
     }
   }
+  if (DUMP){ fs.writeFileSync(DUMP, JSON.stringify(bad));
+    console.log('\n缺陷清单 -> ' + DUMP + '  (' + bad.length + ' 条)'); }
   console.log('\n合计: 渲染 ' + totN + ' 条, 不合格 ' + totR + ' 条 (' + (totN ? (100*totR/totN).toFixed(2) : '0') + '%)');
   console.log('阈值: 交叉=' + THRESH.cross + ' 键长 ' + THRESH.bondMin + '~' + THRESH.bondMax
     + ' 非键最近≥' + THRESH.minNB + ' 标签净空≥' + THRESH.labelGap + ' 环角≤' + THRESH.ringAngMean + '°'
