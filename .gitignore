@@ -18,3 +18,46 @@ shard13_names.json
 # 每次 push 都白跑 40 片全量渲染闸门
 _naf_work/
 _*_work/
+
+# ---------------------------------------------------------------------------
+# 2026-12-07: 根目录与 search/ 下的调试产物。`git status` 里长期挂着 700 多条
+# 未跟踪项(日志 143 / 截图 122 / app.js 快照 105 / 调试 json 86 …)，真正的改动
+# 被埋在里面看不见。这里只忽略**产物类**文件，不忽略 `_*.py` / `_*.sh` / `_*.js`
+# 工具脚本——本仓库的惯例是这类脚本要进版本库(如 _analyze_bad.py、_gate_all.py、
+# search/_gen_rails.js)。所以一律按后缀/前缀点名，不按 `_` 前缀一刀切。
+# ---------------------------------------------------------------------------
+
+# 扫描/构建日志与偶发崩溃残留
+/_*.log
+/*.err
+/*.log
+
+# 一键渲染的调试截图、图表临时件(成品图件在 deliver_*/ 与 search/assets/)
+/_*.png
+/*.png
+
+# app.js 历代快照(A/B 对照用)，真身只有 search/app.js
+/_app_*.js
+# 闸门脚本副本：外部清理会 Stop-Process 掉 render_gate.js，故复制成 _rg*.js 再跑
+/_rg*.js
+
+# 闸门缺陷清单(_badfull_N.json / _badN.json / _badreg.json)
+/_bad*.json
+
+# 本机 Windows 管道重定向误建的 nul 文件
+/nul
+
+# Python 编译缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 文档/表格被脚本改写时生成的 .bak
+*.bak
+
+# search/ 下的一次性调试 json/log/截图(分片与 preview 目录不在此列，绝不忽略)
+/search/_*.json
+/search/_*.log
+/search/_*.png
+/search/_*.html
+
