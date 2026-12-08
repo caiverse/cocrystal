@@ -3602,6 +3602,99 @@ function _prpFixCarbonylSpread(blk){
   return _prpSetXY(blk, cur);
 }
 
+/* ★ 羰基碳两根单键共线(≈180°)时的整组修复(2026-12-08 补 CC-oOZ0BDUY2):
+ *   _prpFixCarbonylSpread 只转非环那一根 ⇒ 另一根 =O 落在退化平分线上仍是 30°/150° 白偏;
+ *   把该碳的**整个端基侧**(两个 O 及其子树)绕自身刚性转到 ±120°, 再沿锚键逐档拉长
+ *   (只改一根键长, 不改任何键角/环几何), 才符合用户铁律「角度 > 键长 > 遮挡」。 */
+function _prpFixDegenerateCarbonyl(blk){
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0; if (!(nA > 3)) return blk;
+  let xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA), adj = _prpBuildAdj(P.bondLines, nA);
+  if (!bonds.length) return blk;
+  const sym = i => ((P.atomLines[i]||'').trim().split(/\s+/)[3] || '');
+  const dbl = new Set();
+  for (const l of P.bondLines){
+    const m = (l||'').match(/^\s*(\d+)\s+(\d+)\s+(\d+)/);
+    if (m && +m[3] === 2){ const a = +m[1]-1, b = +m[2]-1; dbl.add(a+','+b); dbl.add(b+','+a); }
+  }
+  const rings = [];
+  for (const t of [3,4,5,6,7]){ try { for (const r of _prpFindRings(adj, nA, t)) rings.push(r); } catch(e){} }
+  const inRing = new Set(); for (const r of rings) for (const v of r) inRing.add(v);
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((a,b)=>a-b)[(ds.length/2)|0];
+  if (!(med > 0.2)) return blk;
+  const ang = (pts,a,v) => Math.atan2(pts[v][1]-pts[a][1], pts[v][0]-pts[a][0]);
+  const sepOf = (A,B) => { let t = Math.abs(A-B)*180/Math.PI; t = ((t%360)+360)%360; return t>180 ? 360-t : t; };
+  const norm = d => { while (d > Math.PI) d -= 2*Math.PI; while (d <= -Math.PI) d += 2*Math.PI; return d; };
+  const devOf = (pts,c,o,anc,other) => {
+    /* 锚键与另一根单键的外角平分线(=O 该去的方向), 只在两键不平行的退化消除后使用 */
+    const u = [pts[anc][0]-pts[c][0], pts[anc][1]-pts[c][1]];
+    const v = [pts[other][0]-pts[c][0], pts[other][1]-pts[c][1]];
+    const lu = Math.hypot(u[0],u[1])||1, lv = Math.hypot(v[0],v[1])||1;
+    const bx = -(u[0]/lu+v[0]/lv), by = -(u[1]/lu+v[1]/lv), bl = Math.hypot(bx,by);
+    if (!(bl > 0.35)) return 999;
+    const r = Math.hypot(pts[o][0]-pts[c][0], pts[o][1]-pts[c][1]);
+    if (!(r > 0.2)) return 999;
+    return Math.acos(Math.max(-1,Math.min(1,((pts[o][0]-pts[c][0])*bx+(pts[o][1]-pts[c][1])*by)/(r*bl))))*180/Math.PI;
+  };
+  let cur = xy, changed = 0;
+  let gBase = 9; try { gBase = _prpLabelGapInfo(P, cur, med, adj, bonds).gap; } catch(e){}
+  const crossBase = _prpCrossCount(cur, bonds);
+  for (let c = 0; c < nA; c++){
+    if (sym(c) !== 'C' || inRing.has(c)) continue;
+    const hv = adj[c].filter(k => sym(k) && sym(k) !== 'H');
+    if (hv.length !== 3) continue;
+    const os = hv.filter(k => sym(k) === 'O' && adj[k].length === 1 && dbl.has(c+','+k));
+    if (os.length !== 1) continue;
+    const o = os[0], oth = hv.filter(k => k !== o);
+    if (sepOf(ang(cur,c,oth[0]), ang(cur,c,oth[1])) < 165) continue;  // 只管共线退化
+    /* 锚 = 环上那一根; 两边都在环里(环酮)不能转, 跳过 */
+    const ri = oth.filter(k => inRing.has(k));
+    if (ri.length !== 1) continue;
+    const anc = ri[0], other = oth.find(k => k !== anc);
+    const L0 = Math.hypot(cur[c][0]-cur[anc][0], cur[c][1]-cur[anc][1]);
+    if (!(L0 > 0.2)) continue;
+    const side = new Set(); const st = [];
+    for (const k of adj[c]) if (k !== anc){ side.add(k); st.push(k); }
+    while (st.length){ const x = st.pop(); for (const y of adj[x]){ if (y === c || side.has(y)) continue; side.add(y); st.push(y); } }
+    if (!side.has(o) || !side.has(other)) continue;
+    const ux = (cur[c][0]-cur[anc][0])/L0, uy = (cur[c][1]-cur[anc][1])/L0;
+    const a = ang(cur,c,anc), p1 = ang(cur,c,o), p2 = ang(cur,c,other);
+    /* 两个 O 谁去 +120、谁去 -120 都试; 把端基组整体刚性转过去, 内部键长键角不变 */
+    const dsTry = [norm(a+2*Math.PI/3-p1), norm(a-2*Math.PI/3-p1),
+                   norm(a+2*Math.PI/3-p2), norm(a-2*Math.PI/3-p2)];
+    let pick = null;
+    for (const dphi of dsTry){
+      if (Math.abs(dphi) < 1e-4) continue;
+      const C = Math.cos(dphi), S = Math.sin(dphi);
+      const rot = cur.map(p => p.slice());
+      for (const t of side){
+        const dx = cur[t][0]-cur[c][0], dy = cur[t][1]-cur[c][1];
+        rot[t] = [cur[c][0]+dx*C-dy*S, cur[c][1]+dx*S+dy*C];
+      }
+      for (const f of [1.00, 1.15, 1.30, 1.45, 1.60, 1.80, 2.00]){
+        if (L0*f/med > 2.45) break;                 // 闸门键长红线留余量
+        const sh = (f-1)*L0, q = rot.map(p => p.slice());
+        q[c] = [rot[c][0]+ux*sh, rot[c][1]+uy*sh];
+        for (const t of side) q[t] = [rot[t][0]+ux*sh, rot[t][1]+uy*sh];
+        const dev = devOf(q,c,o,anc,other);
+        if (!(dev <= 5)) continue;                  // 角度必须真摆正, 不许近似蒙混
+        const nb = _prpMinNB(q, bonds, nA);
+        if (!(nb >= 0.41)) continue;
+        if (_prpCrossCount(q, bonds) > crossBase) continue;
+        let g = 9; try { g = _prpLabelGapInfo(P, q, med, adj, bonds).gap; } catch(e){}
+        if (g < Math.min(gBase, 0.42) - 0.02) continue;
+        if (!pick || f < pick.f) pick = { q: q, f: f };
+        break;                                      // 最短够用档
+      }
+    }
+    if (pick){ cur = pick.q; changed++; if (globalThis.__PRP_DBG) console.log('[prp] fixDegenerateCarbonyl C'+(c+1)+' push'+pick.f); }
+  }
+  if (!changed) return blk;
+  return _prpSetXY(blk, cur);
+}
+
 /* ★★ 2026-12-07g 非键间距兜底: 端基/取代基与别的原子贴到 0.40 线时, 把**对方所在的悬挂基团**
  *   绕其 ipso 键做 0.5~3° 的微转, 取"最近非键距离变大且不新增交叉"的那一档。
  *   为什么必须动悬挂基团而不是动端基: 实测那 55 条里贴住的碳位于端基的**外推方向**上,
@@ -6451,6 +6544,8 @@ function molToSVG(smiles, _w, _h){
       /* ★ 末次硝基收口(2026-12-08 全量): bisSnap/净空兜底还可能把平分线带到 150°,
        *   `_prpTidyNitro` 自带「交叉/非键/角度」整体验收, 不合格自动退回, 放最后不会破坏前面。 */
       if (blk){ try { blk = _prpTidyNitro(blk); } catch(e){} }
+      /* 共线羰基整组修复: 必须先于 _prpFixCarbonylSpread, 后者只转一根 O, 救不了退化平分线。 */
+      if (blk){ try { blk = _prpFixDegenerateCarbonyl(blk); } catch(e){ if (globalThis.__PRP_DBG) console.log('[prp] fixDegenerateCarbonyl failed', e.message); } }
       /* 末段羰基归位(2026-12-08 全量抽样): N-芳基上的 COOH 在前面几次归位时"归位会撞"被跳过,
        *   而 bisSnap/收短/硝基收口后几何已变, 这时不撞了 —— 抽样 3 条白偏 13~30° 全是这一族。
        *   其后的净空兜底会把这次归位压低的净空补回来。 */
