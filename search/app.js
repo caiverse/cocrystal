@@ -3522,6 +3522,160 @@ function _prpMinNBRescue(blk, floor){
   if (globalThis.__PRP_DBG) console.log('[prp] minNBRescue acts', acts);
   return _prpSetXY(blk, xy);
 }
+/* ★ 2026-12-07h 母核朝向刚性旋正（用户 2026-12-07:"还有这种歪斜的，修正"）
+ *   实测根因不是几何错：一级带 DHP 的一类图坐标本身是**正六边形**（环键长比 1.000、
+ *   内角偏差 0.01°），闸门现有全部量具都判合格；歪的是**整体相位** —— 环以平边朝上下时，
+ *   环上挂键一律落在 30°/60° 上，人眼看上去就是"整张图斜了"。
+ *   600 条 DHP 样本里挂键离竖直的偏差中位正好 30.0°、84% 超过 25°，即普遍性缺陷。
+ *   刚性旋转 ⇒ 键长/键角/键线交叉/非键距离**一个都不变**（闸门结论对旋转不变），
+ *   只换画布朝向，故放在整条流水线最后一步、端基归位之后，且只在收益明显（>0.30）时才转。
+ *   取向判据与 ChemDraw 画法一致：
+ *     ① 母核杂原子(N/O/S/P)上的取代朝**屏幕下方**（权重 2）；
+ *     ② 母核最大的那个非杂原子取代基朝**上方**（权重 2）；
+ *     ③ 次要项：所有挂键尽量贴轴（权重 0.3）。
+ *   ★ ②里的候选必须排除①那根键：N-取代常常同时是"最大的悬挂环"，不排除就会让
+ *     "N朝下"和"最大基朝上"打成平手（实测 30° 与 210° 同分），旋到 180° 反向的错解。 */
+function _prpOrientCore(blk, _w, _h){
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0; if (!(nA > 4)) return blk;
+  const xy = _prpXYOf(P); if (!xy) return blk;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const rings = [];
+  for (const t of [5, 6, 7]){ try { for (const r of _prpFindRings(adj, nA, t)) rings.push(r); } catch(e){} }
+  if (!rings.length) return blk;
+  const par = rings.map((_, i) => i);
+  const find = i => { while (par[i] !== i){ par[i] = par[par[i]]; i = par[i]; } return i; };
+  for (let i = 0; i < rings.length; i++) for (let j = i + 1; j < rings.length; j++){
+    let sh = 0; for (const a of rings[i]) if (rings[j].indexOf(a) >= 0) sh++;
+    if (sh >= 2){ const x = find(i), y = find(j); if (x !== y) par[x] = y; }
+  }
+  const grp = new Map();
+  const grpN = new Map();          // 组内环数: >1 即稠合/桥连, 不能整分子转(会破坏"共享键竖直")
+  for (let i = 0; i < rings.length; i++){
+    const k = find(i);
+    if (!grp.has(k)){ grp.set(k, new Set()); grpN.set(k, 0); }
+    grpN.set(k, grpN.get(k) + 1);
+    for (const a of rings[i]) grp.get(k).add(a);
+  }
+  const extOf = S => { const e = []; for (const a of S) for (const b of adj[a]) if (!S.has(b)) e.push([a, b]); return e; };
+  /* "实质挂键" = 挂过去那截不是单原子端基(F/Cl/Br/I/CH3/OH/NH2 都算端基)。
+   * ★ 2026-12-08 加: 母核只能按"挂了几根实质键"选, 不能按挂键总数选 —— 否则
+   *   2,3,4,5-四氟苯基(1 根连骨架 + 4 根 C–F) 会因为 5>3 被当成"母核", 整张图
+   *   被转成"让一根 C–F 竖直"; 实测就有 186 条(2.2%)因此变得更歪。 */
+  const compOf = (S, b) => {
+    const seen = new Set([b]), st = [b];
+    while (st.length){
+      const v = st.pop();
+      for (const w of adj[v]) if (!seen.has(w) && !S.has(w)){ seen.add(w); st.push(w); }
+    }
+    return seen.size;
+  };
+  const heavyCnt = S => { let c = 0; for (const [a, b] of extOf(S)) if (compOf(S, b) >= 2) c++; return c; };
+  let core = null, bestHeavy = -1, bestExt = -1, coreK = null;
+  for (const k of [...grp.keys()]){
+    const S = grp.get(k), e = extOf(S), h = heavyCnt(S);
+    if (h > bestHeavy
+        || (h === bestHeavy && e.length > bestExt)
+        || (h === bestHeavy && e.length === bestExt && core && S.size > core.size)){
+      bestHeavy = h; bestExt = e.length; core = S; coreK = k;
+    }
+  }
+  if (!core || !bestExt) return blk;
+  /* 少于两根实质挂键 ⇒ 这张图转了也看不出"正", 只可能把别的部分转歪, 不如不动 */
+  if (bestHeavy < 2) return blk;
+  /* ★ 只转"孤立单环"母核。稠合母核的方正判据是「共享键竖直」(2026-12-07 定则),
+   *   整分子转 30° 会把那条共享键转斜 —— 那是拿一个歪换另一个歪。 */
+  if ((grpN.get(coreK) || 1) > 1) return blk;
+  /* ★ 只转六元环母核(2026-12-08)。搜索网格是 30° 步长, 与六边形边缘方向 60° 对称严格对齐;
+   *   五元环边缘相隔 72°、七元环相隔 51.4°, 按 30° 转过去只会把"平边朝下"转成随机斜角,
+   *   越修越歪。宁可不动。 */
+  if (core.size !== 6) return blk;
+  const ext = extOf(core);
+  const sym = i => ((P.atomLines[i] || '').trim().split(/\s+/)[3] || '');
+  const isHet = i => /^(N|O|S|P)$/.test(sym(i));
+  const compSize = b => compOf(core, b);
+  const hetB = ext.filter(([a]) => isHet(a));
+  let cand = ext.filter(([a]) => !isHet(a));
+  /* 挂键全部来自环上杂原子时(如 2-氨基嘧啶两根 N–C), 仍要挑一根"朝上"的当基准,
+   *   否则本函数对这种母核直接放弃, 卡片就停在 RDKit 的平边朝上下(30° 歪)。 */
+  if (!cand.length) cand = ext.slice();
+  if (!cand.length) return blk;
+  let big = cand[0], bigN = -1;
+  for (const t of cand){ const s = compSize(t[1]); if (s > bigN){ bigN = s; big = t; } }
+  const cx = xy.reduce((s, p) => s + p[0], 0) / nA, cy = xy.reduce((s, p) => s + p[1], 0) / nA;
+  /* 环心与"顶点方向"——判"尖顶朝上"用, 不能拿取代基判(见下) */
+  const rcx = [...core].reduce((s, i) => s + xy[i][0], 0) / core.size;
+  const rcy = [...core].reduce((s, i) => s + xy[i][1], 0) / core.size;
+  const ringDirs = [...core].map(i => {
+    const vx = xy[i][0] - rcx, vy = xy[i][1] - rcy, L = Math.hypot(vx, vy) || 1;
+    return [vx / L, vy / L];
+  });
+  /* 屏幕下 = 分子坐标 −y（RDKit 出图时 y 翻向），所以"朝下"取 sin<0、"朝上"取 sin>0 */
+  const scoreAt = deg => {
+    const th = deg * Math.PI / 180, C = Math.cos(th), S = Math.sin(th);
+    const ang = (a, b) => {
+      const vx = xy[b][0] - xy[a][0], vy = xy[b][1] - xy[a][1];
+      return Math.atan2(S * vx + C * vy, C * vx - S * vy);
+    };
+    /* ★★ 主判据 = 环**自己**是否"尖顶朝上"(有一个环顶点正对竖直轴)。2026-12-08 定为第一权重。
+     *   之前只按取代基打分, 三个坑连环踩:
+     *   ① 0.3*|cos| 把"横着的挂键"算满分 ⇒ 平边朝上下(两根挂键水平)反而得分高,
+     *      分片 62 第一条 base=2.93 / best=3.04, 差 0.11 被门槛挡下, 整片 25/25 全不转;
+     *   ② 换成 sin² 后仍只有 0.27 —— 因为 big 只挑"一个最大取代基", 而 2,6-双(4-氟苯基)
+     *      这类母核上它跟 N 不是对位, 满足 N 朝下就必然把它顶到 60°;
+     *   ③ ChemDraw 的规矩本来就是"母核画尖顶", 取代基朝上/朝下是**在尖顶前提下**的次级选择。
+     *   六边形 60° 对称 ⇒ 尖顶朝向有 6 个等价解(间隔 60°), 正好留给 hetB/big 去挑。 */
+    let s = 0;
+    let vmax = 0;
+    for (const [vx, vy] of ringDirs){ const r = Math.abs(S * vx + C * vy); if (r > vmax) vmax = r; }
+    if (vmax > 0.981) s += 3;              /* 顶点离竖直轴 <11°(实测只可能是 0° 或 30°, 0.866) */
+    for (const [a, b] of hetB) s += 2 * Math.max(0, -Math.sin(ang(a, b)));
+    s += 2 * Math.max(0, Math.sin(ang(big[0], big[1])));
+    for (const [a, b] of ext){ const sv = Math.sin(ang(a, b)); s += 0.3 * sv * sv; }
+    return s;
+  };
+  const base = scoreAt(0);
+  /* ★ 填充率只用来**在同样朝向的候选里挑更饱满的那个**, 不再当否决条件(2026-12-08)。
+   *   旧版这里有一道 `pickU < 0.92*fillOf(0) ⇒ 不转` 的守卫, 理由是"转 30° 后 bbox 变大
+   *   ⇒ RDKit 缩放变小 ⇒ 键变短 ⇒ 端基净空从 0.52 掉到 0.40"。**该理由不成立**:
+   *   闸门全部度量(交叉/键长比/非键最近/标签净空/环内角)都在"以中位键长归一"的分子坐标系里,
+   *   刚体旋转一个数都不改 —— 解析可证, 实测也逐 code 一致(分片 458 与 3,600 条 DHP 用例,
+   *   守卫 0.92 与 0.60 两版不合格清单完全相同, 33 条一条不差)。
+   *   守卫的真实代价: 分片 458 抽样 40 条里 40% 卡在 30° 歪斜上转不动, 用户看到的"歪"就是它。 */
+  const W = _w || 250, H = _h || 195;
+  const fillOf = deg => {
+    const th = deg * Math.PI / 180, C = Math.cos(th), S = Math.sin(th);
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const [x, y] of xy){
+      const dx = x - cx, dy = y - cy;
+      const rx = dx * C - dy * S, ry = dx * S + dy * C;
+      if (rx < x0) x0 = rx; if (rx > x1) x1 = rx;
+      if (ry < y0) y0 = ry; if (ry > y1) y1 = ry;
+    }
+    const w = Math.max(1e-6, x1 - x0), h = Math.max(1e-6, y1 - y0);
+    return Math.min(W / w, H / h);
+  };
+  let best = base;
+  for (let k = 1; k < 12; k++){ const v = scoreAt(30 * k); if (v > best + 1e-6) best = v; }
+  if (best - base < 0.30) return blk;
+  let pick = 0, pickU = -1;
+  for (let k = 0; k < 12; k++){
+    const s = scoreAt(30 * k);
+    if (s < best - 0.35) continue;
+    const u = fillOf(30 * k);
+    if (u > pickU + 1e-9){ pickU = u; pick = 30 * k; }
+  }
+  if (!pick) return blk;
+  const bdeg = pick;
+  const th = bdeg * Math.PI / 180, C = Math.cos(th), S = Math.sin(th);
+  const out = xy.map(([x, y]) => {
+    const dx = x - cx, dy = y - cy;
+    return [dx * C - dy * S + cx, dx * S + dy * C + cy];
+  });
+  if (globalThis.__PRP_DBG) console.log('[prp] orient core rot', bdeg + '°', (best - base).toFixed(2), 'fill', pickU.toFixed(3));
+  return _prpSetXY(blk, out);
+}
+
 /* ★★ 2026-12-08 过长系链收短: RDKit 对 2,6-二硝基苯基这类"邻位双位阻挂基"会**主动**
  *   把系链键画到 3.58×中位(实测 coordgen 与 depictor 两套原始坐标一模一样), 方正段
  *   沿用它再把整图归一, 结果落在 2.60× —— 正好压在闸门 FAIL 线上(511 片实测 2 条)。
@@ -4982,6 +5136,9 @@ function molToSVG(smiles, _w, _h){
       if (blk){ try { blk = _prpSnapCarbonyls(blk); } catch(e){} }
       /* 最后一道: 非键间距兜底(把对方所在悬挂基团微转 0.5~3°, 只求最近非键距离达标) */
       if (blk){ try { blk = _prpMinNBRescue(blk, 0.41); } catch(e){} }
+      /* 母核朝向刚性旋正(2026-12-07h): 纯旋转, 不改任何键长/键角/交叉/净空 ⇒ 必须放在所有
+       *   几何修复之后, 否则前面的"按角度打分"的修复会被它转成另一套基准。 */
+      if (blk){ try { blk = _prpOrientCore(blk, W, H); } catch(e){} }
       if (blk) blk = _prpClearBondStereo(blk);
       if (blk) globalThis.__PRP_LASTBLK = blk;
       let svg0 = null, molFromBlk = null;
