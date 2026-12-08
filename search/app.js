@@ -3522,6 +3522,112 @@ function _prpMinNBRescue(blk, floor){
   if (globalThis.__PRP_DBG) console.log('[prp] minNBRescue acts', acts);
   return _prpSetXY(blk, xy);
 }
+/* ★★ 2026-12-08 过长系链收短: RDKit 对 2,6-二硝基苯基这类"邻位双位阻挂基"会**主动**
+ *   把系链键画到 3.58×中位(实测 coordgen 与 depictor 两套原始坐标一模一样), 方正段
+ *   沿用它再把整图归一, 结果落在 2.60× —— 正好压在闸门 FAIL 线上(511 片实测 2 条)。
+ *   但实测把系链收到 2.30× 后: 交叉 0、非键最近反而 0.77(拉开时是贴着的) ⇒ 那段拉长
+ *   是描绘器的保守估计, 不是几何必需。**拉长不是唯一的疏散手段, 收短 + 绕系链轴旋转
+ *   悬挂基才是**(转开邻位硝基朝向后, 短系链根本不撞)。
+ *   做法: 逐根处理 >cap 的非环单键 —— 沿键轴把下游整段平移收短到 cap, 若不通过再叠加
+ *   ±15°~±60° 旋转下游重试(旋转围绕系链轴, 保持 S 内部几何不变)。
+ *   验收与 _prpGateQuick 同级: 交叉 0 / 非键 ≥0.40 / 键长 ≤2.60 且 ≥0.70。
+ *   调用点: _prpFinalSlipRescue 之后(它管平移让位, 这里管收短), _prpSnapCarbonyls 之前。 */
+function _prpShortenLongChains(blk, cap){
+  if (!blk) return blk;
+  const CAP = cap || 2.45;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0; if (!(nA > 3)) return blk;
+  let xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  if (!bonds.length) return blk;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const ordMap = new Map();
+  for (const ln of P.bondLines){
+    const m = (ln||'').match(/^\s*(\d+)\s+(\d+)\s+(\d+)/);
+    if (m) ordMap.set((+m[1]-1)+'-'+(+m[2]-1), +m[3]);
+  }
+  const ordOf = (a, b) => ordMap.get(a+'-'+b) || ordMap.get(b+'-'+a) || 1;
+  /* 环边: 5/6/7 元环上相邻的一对。环边一律不动(收短就毁环) */
+  const ringBond = new Set();
+  for (const t of [5, 6, 7]){
+    let rs = []; try { rs = _prpFindRings(adj, nA, t); } catch(e){ rs = []; }
+    for (const r of rs) for (let k = 0; k < t; k++){
+      const a = r[k], b = r[(k+1)%t];
+      ringBond.add(Math.min(a,b)+'-'+Math.max(a,b));
+    }
+  }
+  const medOf = q => {
+    const d = bonds.map(([a,b]) => Math.hypot(q[a][0]-q[b][0], q[a][1]-q[b][1])).sort((x,y)=>x-y);
+    return d[(d.length/2)|0] || 1;
+  };
+  const evalQ = q => {
+    if (_prpCrossCount(q, bonds) > 0) return null;
+    if (_prpMinNB(q, bonds, nA) < 0.40) return null;
+    const m = medOf(q); if (!(m > 0.2)) return null;
+    for (const [a,b] of bonds){
+      const r = Math.hypot(q[a][0]-q[b][0], q[a][1]-q[b][1]) / m;
+      if (r > 2.60 || r < 0.70) return null;
+    }
+    return m;
+  };
+  const sideOf = (from, avoid) => {
+    const S = new Set([from]), st = [from];
+    while (st.length){
+      const v = st.pop();
+      for (const w of adj[v]) if (w !== avoid && !S.has(w)){ S.add(w); st.push(w); }
+    }
+    return S;
+  };
+  let acted = 0;
+  for (let pass = 0; pass < 4; pass++){
+    const med = medOf(xy);
+    let wi = -1, wR = CAP;
+    for (let i = 0; i < bonds.length; i++){
+      const [a,b] = bonds[i];
+      if (ordOf(a,b) !== 1) continue;
+      if (ringBond.has(Math.min(a,b)+'-'+Math.max(a,b))) continue;
+      const r = Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]) / med;
+      if (r > wR){ wR = r; wi = i; }
+    }
+    if (wi < 0) break;
+    const [ea, eb] = bonds[wi];
+    let S = sideOf(eb, ea), pa = ea, pb = eb;
+    const S2 = sideOf(ea, eb);
+    if (S2.size < S.size){ S = S2; pa = eb; pb = ea; }
+    if (S.size >= nA - 1) break;                        // 整分子, 无从下手
+    const px = xy[pa][0], py = xy[pa][1];
+    let ux = xy[pb][0]-px, uy = xy[pb][1]-py;
+    const ul = Math.hypot(ux, uy);
+    if (!(ul > 1e-6)) break;
+    ux /= ul; uy /= ul;
+    const tgt = CAP * med;                              // 目标键长(绝对值)
+    let best = null;
+    for (const deg of [0, -15, 15, -30, 30, -45, 45, -60, 60]){
+      const th = deg*Math.PI/180, c0 = Math.cos(th), s0 = Math.sin(th);
+      const q = xy.map(p => [p[0], p[1]]);
+      if (deg){
+        for (const a2 of S){
+          const vx = xy[a2][0]-px, vy = xy[a2][1]-py;
+          q[a2] = [px + c0*vx - s0*vy, py + s0*vx + c0*vy];
+        }
+      }
+      /* 沿当前 pa→pb 方向整体平移 S 到目标键长(内部几何不变) */
+      let dx = q[pb][0]-px, dy = q[pb][1]-py;
+      const dl = Math.hypot(dx, dy) || 1;
+      const sh = tgt - dl;
+      const nx = dx/dl, ny = dy/dl;
+      for (const a2 of S) q[a2] = [q[a2][0] + nx*sh, q[a2][1] + ny*sh];
+      if (evalQ(q) !== null){ best = q; break; }
+    }
+    if (!best) break;
+    xy = best; acted++;
+    if (globalThis.__PRP_DBG) console.log('[prp] shortenChain', (pa+1)+'-'+(pb+1),
+      wR.toFixed(2) + '→' + CAP.toFixed(2), 'S' + S.size);
+  }
+  if (!acted) return blk;
+  try { return _prpSetXY(blk, xy); } catch(e){ return blk; }
+}
+
 function _prpSquareRings(blk){
   if (!blk) return blk;
   let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
@@ -4862,6 +4968,9 @@ function molToSVG(smiles, _w, _h){
       const blkPreSquare = blk;
       if (blk){ try { blk = _prpSquareRings(blk); } catch(e){ if (globalThis.__PRP_DBG) console.log('[prp] squareRings failed', e.message); } }
       if (blk){ try { blk = _prpFinalSlipRescue(blk); } catch(e){} }
+      /* 过长系链收短(2026-12-08): 描绘器对 2,6-二硝基苯基一类会主动画到 3.58×中位,
+       *   方正段沿用后落在 2.60× 压线。收短到 2.45 并允许围绕系链轴旋转悬挂基。 */
+      if (blk){ try { blk = _prpShortenLongChains(blk, 2.45); } catch(e){} }
       try {
         if (blk && !_prpGateQuick(blk) && blkPreSquare){
           let alt = blkPreSquare;
