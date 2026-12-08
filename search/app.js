@@ -4250,7 +4250,10 @@ function _prpBisectorSnap(blk, minDev){
      *   (实测 CC-ZZPmhpouK: 拉到 1.85 倍仍 nb 0.33 / gap 0.34 / 多 1 处交叉)。
      *   按铁律**不许为了不遮挡而留一个歪角**, 所以 tier1 全灭时接受"角度正确 + 少量压线/交叉"。 */
     if (!pickTry && orthoB){
-      pickTry = runLadder(0.33, 0.32, cross0 + 1, 0.42);
+      /* ★ 2026-12-08 二次修正: 原门槛 nb≥0.33/gap≥0.32 比闸门给「邻位取代芳基拥挤」的
+       *   豁免线 0.35 还低 —— 渲染器主动采纳了闸门必判不合格的落位(511 片抽样 38 条全挂)。
+       *   门槛必须≥闸门口径并留余量; 拿不到就放弃这次摆角(歪角不判 FAIL, 压线判 FAIL)。 */
+      pickTry = runLadder(0.40, 0.40, cross0 + 1, 0.42);
       if (pickTry && globalThis.__PRP_DBG) console.log('[prp] bisSnap tier2 让路', c.i + 1, 'sc', pickTry.sc.toFixed(2));
     }
     if (pickTry){ cur = pickTry.nx; changed++; }
@@ -4889,10 +4892,18 @@ function _prpShortenLongChains(blk, cap){
   /* ★ 基线交叉数: 邻位双硝基按标准画法必然互相压叠(用户 2026-12-08 允许), 那是已有状态,
    *   不是收短造成的 —— 所以判据改"不得比基线更多", 否则这族一根键都收不动(实测 2.50 原样留着)。 */
   const cross0 = _prpCrossCount(xy, bonds);
+  /* ★ 2026-12-08 全量闸门反打: 收短触发线降到 1.30 后, 511 片那批拥挤吖啶二酮被一路收到
+   *   键长合规, 却把标签净空从 0.43 挤到 0.33(38 条抽样全挂)。原注释说"每采纳一个候选就
+   *   复算 _prpLabelGapInfo、<0.42 弃", 实际代码只有 crowdOf —— 补丁漏了。
+   *   这里补回, 但用**相对判据**(多硝基分子基线本就≈0.01, 绝对 0.42 会把所有候选一票否决)。 */
+  let gap0 = 9;
+  try { gap0 = _prpLabelGapInfo(P, xy, medOf(xy), adj, bonds, 0.40).gap; } catch(e){ gap0 = 9; }
   const evalQ = q => {
     if (_prpCrossCount(q, bonds) > cross0) return null;
     if (_prpMinNB(q, bonds, nA) < 0.40) return null;
     const m = medOf(q); if (!(m > 0.2)) return null;
+    let g1 = 9; try { g1 = _prpLabelGapInfo(P, q, m, adj, bonds, 0.40).gap; } catch(e){ g1 = 9; }
+    if (g1 < Math.min(gap0, 0.40) - 0.02) return null;
     for (const [a,b] of bonds){
       const r = Math.hypot(q[a][0]-q[b][0], q[a][1]-q[b][1]) / m;
       if (r > 2.60 || r < 0.70) return null;
@@ -6379,7 +6390,13 @@ function molToSVG(smiles, _w, _h){
            *   而它把"方正前那版"换回来时, 会把 squareRings+tidyNitro 刚修好的硝基(120°/180°)
            *   换成压扁的 91°/165° —— 两者都算"合法", 于是 26 片全量里 136 条被判硝基构型。
            *   按用户铁律「角度第一」: 两个都合法时, 取硝基更正的那个, 哪怕净空差 0.01。 */
-          if (_prpGateQuick(alt) && _prpTermScore(alt) >= _prpTermScore(blk) - 1) blk = alt;
+          /* ★ 端基不许更差**只在两版都过闸门时**生效。若当前版根本过不了 `_prpGateQuick`
+           *   (净空/非键不达标), 回退本来就是救命通道 —— 这里再端基 veto 会把 511 片
+           *   那批拥挤吖啶二酮全留在不合格态(实测 38 条抽样全挂)。 */
+          {
+            const okCur = _prpGateQuick(blk), okAlt = _prpGateQuick(alt);
+            if (okAlt && (!okCur || _prpTermScore(alt) >= _prpTermScore(blk) - 1)) blk = alt;
+          }
         }
       } catch(e){}
       /* 端基归位: 放在最后一步(方正/兜底都可能把端基带偏), 且自带指标守卫 */
@@ -6429,6 +6446,12 @@ function molToSVG(smiles, _w, _h){
        *   正是 bisSnap 平移 2,6-二乙基苯基时把下端乙基推进硝基的。 */
       if (blk){ try { blk = _prpLabelGapRescue(blk, 0.40); } catch(e){} }
       if (blk){ try { blk = _prpCrossEscape(blk); } catch(e){} }
+      /* ★ 末次硝基收口(2026-12-08 全量): bisSnap/净空兜底还可能把平分线带到 150°,
+       *   `_prpTidyNitro` 自带「交叉/非键/角度」整体验收, 不合格自动退回, 放最后不会破坏前面。 */
+      if (blk){ try { blk = _prpTidyNitro(blk); } catch(e){} }
+      /* 净空兜底排在末次硝基收口之后: tidyNitro 把角度修好的同时可能把 CF3 族的净空压到 0.38,
+       *   由这里补回; 反过来(先补净空再收口)则那族角度对了仍不合格。 */
+      if (blk){ try { blk = _prpLabelGapRescue(blk, 0.40); } catch(e){} }
       _prpDbgCross(blk, 'crossEscape');
       /* ★ 标签净空最后再兜一次(2026-12-08): `_prpLabelGapRescue` 原来排在 bisSnap **之前**,
        *   而 bisSnap 的 tier2 允许 net 空降到 0.32(tier1 是 0.42) —— 它采纳完可能留下
