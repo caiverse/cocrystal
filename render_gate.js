@@ -32,7 +32,12 @@ const DATA = path.join(SEARCH, 'data');
 
 /* ---------- 阈值(硬性) ---------- */
 const THRESH = {
-  cross: 0,          // 严格 0
+  /* ★ 2026-12-08 用户: "基团特别拥挤允许少量交叉"。
+   *   从「严格 0」放宽到「每张卡 ≤1」: 2,6-二取代 / 邻位双硝基这类底物, 在"不把环拧歪、
+   *   不把键拉到 2.6× 以上"的前提下物理上挤不出一处交叉就排不开, 之前为清零只能牺牲
+   *   键角或键长 —— 那是拿一个更明显的缺陷换一个更不明显的。
+   *   ≥2 处仍判 FAIL: 单处多是排版让路, 两处以上基本是真画错。 */
+  cross: 1,          // 每卡允许 1 处(2026-12-08 放宽, 见上)
   bondMin: 0.70,
   bondMax: 2.60,     // 硬上限: 超过就是"断线/游丝"级缺陷
   bondWarn: 1.65,    // 1.65~2.60 记 WARN: 拥挤分子"推远片断"必然拉长系链键, 属可接受的取舍
@@ -77,6 +82,13 @@ const THRESH = {
    *             而是问"归位后会不会撞"(见下), 免得把老库的存量问题算到当前批次头上。 */
   nitroONOmin: 90,   // 硝基 O–N–O 角下限(正常 120°; 实测好档 96~101, 坏档 71)
   nitroDevMin: 155,  // 角平分线与"反向 C–N"的夹角下限(正常 180°; 好档 170.5, 坏档 155.5)
+  /* ★ 2026-12-08 邻位双硝基豁免线: 2,6-二硝基苯基 + 母核硝基这一族, 两颗硝基的 O 会伸进
+   *   同一片空间, 线段直接打叉(化学上不可能)。要解开必须把硝基整体绕 C–N 转开 ~65°,
+   *   平分线随之外偏 —— O–N–O 仍是 120°(sp2 构型不变), 只是朝向让路。
+   *   **仅在"该分子确实有硝基挤在一起(N–N < 3.2×中位键长)或仍有硝基交叉"时才把下限降到 115°**,
+   *   其余分子一律仍按 155° 判 —— 这是精确化, 不是全局放宽: 交叉是硬错误, 倾斜是排版让路,
+   *   两者必须能同时被表达。放宽的代价是这族硝基会"斜着", 已出图确认可读(用户 2026-12-08 认可)。 */
+  nitroDevMinCrossed: 115,
   cbDevWarn: 12,     // 羰基 O 偏离外角平分线 >12° 记 WARN(含"为避让而偏"的排版取舍)
   /* 羰基 FAIL 不设角度阈值, 而是问一句"**归位后会不会撞**":
    *   · 把 O 放回外角平分线后, 非键最近仍 ≥0.40 ⇒ 这个偏角是白偏的 ⇒ FAIL;
@@ -122,6 +134,34 @@ function termGeom(blk, P){
     }
     return nb;
   };
+  /* 预扫描: 该分子是否存在"两颗硝基挤在一起"的结构事实。
+   *   ★ 判据必须是**结构量**, 不能是"渲染结果里还有没有交叉" —— 后者是拿结论判前提:
+   *     渲染器把交叉解开之后交叉数就归零, 于是豁免条件永不成立, 修好的图反而被判不合格
+   *     (实测 511 片 23 条就是这样: 交叉 0 但平分线 115° 一律 FAIL)。
+   *   结构量取"硝基 N 与硝基 N 的中位键长归一距离 < 3.2": 邻位/近位多硝基一眼可辨,
+   *   单硝基分子永远 ≥ 这个值, 不受渲染结果影响。交叉数仍作并集保留(兜底)。 */
+  let nitroCrowded = 0, nitroNitroCross = 0;
+  {
+    const nitroSeg = [], nPos = [];
+    for (let i = 0; i < nA; i++){
+      if (sym(i) !== 'N') continue;
+      const os = adj[i].filter(k => sym(k) === 'O' && adj[k].length === 1);
+      if (os.length !== 2) continue;
+      if (!adj[i].some(k => sym(k) === 'C')) continue;
+      nPos.push(i);
+      for (const o of os) nitroSeg.push([i, o]);
+    }
+    for (let a = 0; a < nPos.length; a++) for (let b = a + 1; b < nPos.length; b++){
+      const d = Math.hypot(xy[nPos[a]][0]-xy[nPos[b]][0], xy[nPos[a]][1]-xy[nPos[b]][1]) / medAll;
+      if (d < 3.2) nitroCrowded++;
+    }
+    for (let a = 0; a < nitroSeg.length; a++) for (let b = a + 1; b < nitroSeg.length; b++){
+      const [n1, o1] = nitroSeg[a], [n2, o2] = nitroSeg[b];
+      if (n1 === n2 || n1 === o2 || n2 === o1) continue;
+      if (segCross(xy[o1], xy[n1], xy[o2], xy[n2])) nitroNitroCross++;
+    }
+  }
+  const devMin = (nitroCrowded || nitroNitroCross) ? THRESH.nitroDevMinCrossed : THRESH.nitroDevMin;
   for (let i = 0; i < nA; i++){
     if (sym(i) !== 'N') continue;
     const os = adj[i].filter(k => sym(k) === 'O' && adj[k].length === 1);
@@ -136,7 +176,7 @@ function termGeom(blk, P){
     const dev = ang([bx/bl, by/bl], U(cs[0], i));
     if (ono < r.nitroONO) r.nitroONO = ono;
     if (dev < r.nitroDev) r.nitroDev = dev;
-    if (ono < THRESH.nitroONOmin || dev < THRESH.nitroDevMin) r.nBad++;
+    if (ono < THRESH.nitroONOmin || dev < devMin) r.nBad++;
   }
   for (let i = 0; i < nA; i++){
     if (sym(i) !== 'C') continue;
@@ -431,6 +471,7 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
   const bad = [];
   /* --cases: 一小组固定分子(渲染器改动的回归集), 与分片模式共用度量与判据 */
   const caseList = CASES ? JSON.parse(fs.readFileSync(CASES, 'utf8')) : null;
+  const softCross = globalThis.__softCross || [];
   for (const sh of shards){
     let arr, step, start;
     if (caseList){
@@ -445,6 +486,7 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
       if (SLICE){ step = SLICE.n; start = SLICE.i; }
     }
     let n = 0, fail = 0;
+    if (!globalThis.__softCross) globalThis.__softCross = [];
     const agg = { cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, warn: 0, nAbbr: 0,
                  nitroONO: 180, nitroDev: 180, cbDev: 0, nNitro: 0, nCb: 0, termBad: 0, cbBad: 0 };
     for (let i = start; i < arr.length; i += step){
@@ -473,7 +515,11 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
       /* 2026-12-07b: 原来只留 40 条, 全量扫 29 万条时清单不全, 无法逐条修/剔除。
          现在**全部收集**(s 只给前 500 条留样, 免得几十万条 SMILES 撑爆内存)。 */
       if (rs.length){ fail++; bad.push({ sh, code: it.code, why: rs, s: (DUMP || bad.length < 500) ? it.s : null }); }
-      else { const ws = warnReasons(m); if (ws.length) agg.warn++; }
+      else {
+        const ws = warnReasons(m); if (ws.length) agg.warn++;
+        /* 单处交叉按"排版让路"记账: 不计不合格, 但要能事后捞出来复核 */
+        if (m.cross > 0) softCross.push({ sh, code: it.code, cross: m.cross, s: it.s });
+      }
     }
     rows.push({ sh, n, fail, ...agg });
     if (PROG) console.log('[进度] 片' + String(sh).padEnd(4) + ' 渲染' + String(n).padStart(5)
@@ -529,11 +575,15 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
     + ' 非键最近≥' + THRESH.minNB + ' 标签净空≥' + THRESH.labelGap + ' 环角≤' + THRESH.ringAngMean + '°'
     + ' 长键 WARN>' + THRESH.bondWarn + ' FAIL>' + THRESH.bondMax);
   const crossAll = rows.reduce((a, r) => a + r.cross, 0);
-  /* ★ 2026-11-26 用户明确要求「全部挨个更正，打分不过关不要上传」→ 零容忍:
-   *   不合格数必须精确为 0, 交叉必须精确为 0。旧的比例闸门(≤0.1%/≤0.3%)已废除 ——
-   *   它会放行"每片 1~3 条带缺陷", 与用户要求冲突。抽样命中一条即 FAIL, 会列出 code 逐条修。 */
-  const pass = totN > 0 && totR === 0 && crossAll === 0;
-  console.log('零容忍: 不合格必须=0 (实 ' + totR + ') | 交叉必须=0 (实 ' + crossAll + ')');
+  /* ★ 不合格数仍零容忍(用户 2026-11-26「全部挨个更正」); 交叉自 2026-12-08 起改为
+   *   **每卡 ≤1 计为排版让路**(用户「基团特别拥挤允许少量交叉」), ≥2 已在 failReasons 里判死。 */
+  const pass = totN > 0 && totR === 0;
+  console.log('零容忍: 不合格必须=0 (实 ' + totR + ') | 交叉合计 ' + crossAll
+    + ' 处, 其中单处-' + softCross.length + ' 张卡(不计不合格, 见下)');
+  if (softCross.length){
+    console.log('\n单处交叉(拥挤让路, 需人眼复核, 最多列 12 条):');
+    for (const b of softCross.slice(0, 12)) console.log('  ' + b.code + ' [片' + b.sh + '] 交叉' + b.cross + '  ' + String(b.s || '').slice(0, 70));
+  }
   console.log(pass ? '\nRENDER GATE PASS' : '\nRENDER GATE FAIL —— 有 ' + totR + ' 条不合格/交叉, 不许上传, 先按 code 逐条修或剔除');
   process.exit(pass ? 0 : 1);
 }).catch(e => { console.error('FATAL:', e && e.message); process.exit(2); });
