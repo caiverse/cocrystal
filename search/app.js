@@ -3495,7 +3495,9 @@ function _prpSnapCarbonyls(blk){
     let ok = true;
     for (let j = 0; j < nA; j++){
       if (j === o || adj[o].indexOf(j) >= 0) continue;
-      if (Math.hypot(tx-xy[j][0], ty-xy[j][1]) / med < 0.40){ ok = false; break; }
+      /* 0.395 而非 0.40: 闸门按 2 位小数打印/判定, 归位后最近非键正好 0.3999 时
+       *   这里按 <0.40 弃、闸门却看到 0.40 判"归位不撞却不正"(实测 CC-Zi2wcpALk 13°)。 */
+      if (Math.hypot(tx-xy[j][0], ty-xy[j][1]) / med < 0.395){ ok = false; break; }
     }
     if (!ok) continue;
     q[o] = [tx, ty];
@@ -6449,6 +6451,11 @@ function molToSVG(smiles, _w, _h){
       /* ★ 末次硝基收口(2026-12-08 全量): bisSnap/净空兜底还可能把平分线带到 150°,
        *   `_prpTidyNitro` 自带「交叉/非键/角度」整体验收, 不合格自动退回, 放最后不会破坏前面。 */
       if (blk){ try { blk = _prpTidyNitro(blk); } catch(e){} }
+      /* 末段羰基归位(2026-12-08 全量抽样): N-芳基上的 COOH 在前面几次归位时"归位会撞"被跳过,
+       *   而 bisSnap/收短/硝基收口后几何已变, 这时不撞了 —— 抽样 3 条白偏 13~30° 全是这一族。
+       *   其后的净空兜底会把这次归位压低的净空补回来。 */
+      if (blk){ try { blk = _prpFixCarbonylSpread(blk); } catch(e){} }
+      if (blk){ try { blk = _prpSnapCarbonyls(blk); } catch(e){} }
       /* 净空兜底排在末次硝基收口之后: tidyNitro 把角度修好的同时可能把 CF3 族的净空压到 0.38,
        *   由这里补回; 反过来(先补净空再收口)则那族角度对了仍不合格。 */
       if (blk){ try { blk = _prpLabelGapRescue(blk, 0.40); } catch(e){} }
