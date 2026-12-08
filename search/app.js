@@ -847,7 +847,21 @@ function postRotatePendantRings(svg, blk){
     const b2=_dirOf(o2, pos[o2]);
     const a1=Math.abs(dd((b1-tA)*180/Math.PI)), a2=Math.abs(dd((b2-tA)*180/Math.PI));
     const target=90+180/n;                       // 正 n 边形悬挂环: 系链两侧夹角
-    if(Math.abs(a1-target)<2 && Math.abs(a2-target)<2) continue;   // 已达标, 不动
+    /* ★ 触发条件不只"ipso 夹角不对"(2026-12-08): 六边形本身被拉歪/转歪时 ipso 夹角
+     *   却可能正好 120 —— 实测 CC-ZZPmhobuK 的 2-羧基苯基 ipso 120/120 精确, 但整片
+     *   环边离 0/60 网格中位 5°, 用户一眼看出"斜得不对"。所以再加一条: 环自身的方正度。 */
+    let ehDev = 0;
+    { let s2 = 0, c2 = 0;
+      for (let k = 0; k < n; k++){
+        const p = pos[j.cyc[k]], q3 = pos[j.cyc[(k+1)%n]];
+        if (!p || !q3) continue;
+        let an = Math.atan2(q3[1]-p[1], q3[0]-p[0]) * 180/Math.PI;
+        let mm = ((an % 60) + 60) % 60; if (mm > 30) mm -= 60;
+        s2 += mm; c2++;
+      }
+      if (c2) ehDev = Math.abs(s2/c2);
+    }
+    if(Math.abs(a1-target)<2 && Math.abs(a2-target)<2 && ehDev < 1.5) continue;   // 已达标, 不动
     // 环平均键长 / 环半径 / 理想顶点(环心在系链反侧 -> 环背向母核张开)
     let s=0; for(let k=0;k<n;k++){ const p=pos[j.cyc[k]], q2=pos[j.cyc[(k+1)%n]]; s+=Math.hypot(q2[0]-p[0],q2[1]-p[1]); } s/=n;
     if(s<1e-6) continue;
@@ -3901,6 +3915,16 @@ function _prpBisectorSnap(blk, minDev){
     return m;
   };
   const cand = [];
+  /* 侧大小: 从 j 出发(不经 i)能走到的原子数 = 被搬动那一侧。用来决定 q 的先后 ——
+   *   ★ 联芳基连键两端各是一个环, **后处理的那个端点是精确 120/120, 先处理的会被带歪**。
+   *     而 SVG 末段的 `postRotatePendantRings` 会把**悬挂环**按连键轴重投影成正六边形,
+   *     所以必须让**母核那一侧**最后落位(精确), 悬挂环侧交给重投影 —— 两端才都是 120/120。
+   *     实测 CC-ZZPmhpouK: 按 dev 从大到小排时母核先落位、被苯基侧覆盖, 母核处成 125/115。 */
+  const sideFrom = (a, b) => {
+    const seen = new Set([a]), st = [a];
+    while (st.length){ const x = st.pop(); for (const y of adj[x]){ if (y === b || seen.has(y)) continue; seen.add(y); st.push(y); } }
+    return seen.size;
+  };
   for (let i = 0; i < nA; i++){
     const rn = ringNbOf(i);
     if (rn.length !== 2) continue;
@@ -3909,7 +3933,8 @@ function _prpBisectorSnap(blk, minDev){
     const j = ext[0];
     const dev = devAt(cur, i);
     if (dev === null || dev < TH) continue;
-    cand.push({ i: i, j: j, dev: dev });
+    /* sideCore = 与 i 同侧(被保留那侧)的原子数; 大者=母核, 排后面 */
+    cand.push({ i: i, j: j, dev: dev, sideCore: nA - sideFrom(j, i) });
   }
   if (!cand.length) return blk;
   const devMax0 = devMax(cur);
@@ -3933,6 +3958,10 @@ function _prpBisectorSnap(blk, minDev){
     }
     const L0 = Math.hypot(cur[c.j][0]-cur[c.i][0], cur[c.j][1]-cur[c.i][1]);
     if (!(L0 > 1e-6)) continue;
+    /* ★ 只搬**小的一侧**(2026-12-08): 联芳基两端都是候选时, i=悬挂环那端的 seen 会是整个母核,
+     *   平移它等于把母核整体挪走, 两端反而都不对了(实测 CC-ZZPmhpouK: 135/105 + 145/95)。
+     *   与方正段 D 的"按大小选侧"同一条判据。 */
+    if (seen.size > nA - seen.size) continue;
     /* ① 绕挂接原子 j 自转, 让它自己的朝外平分线指向 j→i —— 两端才能同时 120/120。 */
     let base = cur;
     const rnj = ringNbOf(c.j);
@@ -3943,33 +3972,20 @@ function _prpBisectorSnap(blk, minDev){
         let phi = (tg + Math.PI) - bj;
         while (phi > Math.PI) phi -= 2 * Math.PI;
         while (phi <= -Math.PI) phi += 2 * Math.PI;
-        /* 环顶点之间的夹角天然是 60° 的整数倍; 差一点点(<3°)就当整数倍, 免得把环越转越歪 */
         const deg = phi * 180 / Math.PI;
         const near = Math.round(deg / 60) * 60;
         if (Math.abs(deg - near) < 3) phi = near * Math.PI / 180;
-        /* ★ 一个 60° 整数倍的转法被别的取代基挡住时, 换**另一个 60° 整数倍**再试:
-         *   六边形转 60° 环边方向不变(斜 60 度保得住), 但环上的取代基整体换了位置,
-         *   常常正好腾开。实测 CC-ZZPmhpouK 的吡啶–苯基连键两端各偏 30/25°, 单一转法
-         *   全被邻位 COOH 顶死(bisSnap skip), 换 +60 就过。 */
-        const base0 = phi * 180 / Math.PI;
-        phis = [0];
-        for (const off of [0, 60, -60, 120, -120]){
-          const d = base0 + off;
-          if (!isFinite(d)) continue;
-          phis.push(d * Math.PI / 180);
-        }
+        phis = [phi];
       }
     }
-    let baseSet = [cur];
-    if (phis.length > 1){
-      baseSet = [];
-      for (const ph of phis){
-        if (Math.abs(ph) < 1e-4){ baseSet.push(cur); continue; }
+    const baseSet = [cur];
+    { const ph0 = phis[0] || 0;
+      if (Math.abs(ph0) > 1e-4){
         const pts = cur.map(p => p.slice());
-        const rp = rot(pts, cur[c.j][0], cur[c.j][1], ph);
+        const rp = rot(pts, cur[c.j][0], cur[c.j][1], ph0);
         const nb = pts.map(p => p.slice());
         for (const a of seen) nb[a] = rp[a];
-        baseSet.push(nb);
+        baseSet[0] = nb;
       }
     }
     /* ② 沿射线平移, 让键落在 i 的平分线上。
@@ -3985,7 +4001,6 @@ function _prpBisectorSnap(blk, minDev){
     for (const base of baseSet){
     if (got) break;
     for (const lim of lims){
-    if (got) break;
     for (const k of STEPS){
       const L = L0 * k;
       /* 闸门红线是 2.60×中位键长, 这里自留 2.45 的余量(与 _prpShortenLongChains 同口径):
@@ -3999,6 +4014,7 @@ function _prpBisectorSnap(blk, minDev){
       const q4 = v => Math.round(v * 1e4) / 1e4;
       const nx = base.map(p => [q4(p[0]), q4(p[1])]);
       for (const a of seen) nx[a] = [q4(base[a][0] + dx), q4(base[a][1] + dy)];
+      /* 三道复检, 与闸门同口径: 非键最近、交叉不增加、标签净空 */
       /* 三道复检, 与闸门同口径: 非键最近 ≥0.41、交叉不增加、标签净空 ≥0.42 */
       const nb = _prpMinNB(nx, bl, nA);
       if (!(nb >= 0.41)) continue;
@@ -4412,12 +4428,12 @@ function _prpFixNitroCross(blk){
      *   实测 2,6-二硝基苯基要各转 35° 才解开, 但那时两簇 O 只差 0.02×中位(等于叠在一起),
      *   所以这里用更严的 0.45 净空, 通不过就落到 ②。 */
     if (pair){
-      for (let half = 2.5; half <= 45 && !best; half += 2.5){
+      for (let half = 2.5; half <= 11 && !best; half += 2.5){
         for (const sg of [[1,-1], [-1,1]]){
           const q = rotNitro(rotNitro(xy.map(p => [p[0], p[1]]), pair[0], half*sg[0]), pair[1], half*sg[1]);
           if (_prpCrossCount(q, bonds) >= c0) continue;
           if (_prpMinNB(q, bonds, nA) < 0.45) continue;
-          if (devOf(q, pair[0]) < 118 || devOf(q, pair[1]) < 118) continue;
+          if (devOf(q, pair[0]) < 158 || devOf(q, pair[1]) < 158) continue;
           best = q;
           if (globalThis.__PRP_DBG) console.log('[prp] nitroPair N'+(pair[0].n+1)+'/'+(pair[1].n+1)+' ∓'+half+'° cross '+c0+'→'+_prpCrossCount(q,bonds));
           break;
@@ -4428,12 +4444,12 @@ function _prpFixNitroCross(blk){
      *   平分线剩 119°(闸门拥挤线 115 之上留 4°)。上限 70°, 对应平分线 ≥110, 再大就不像硝基了。 */
     if (!best){
       const tgt = nt || pair[0];
-      for (let dd = 5; dd <= 70 && !best; dd += 1){
+      for (let dd = 2; dd <= 22 && !best; dd += 1){
         for (const sgn of [1, -1]){
           const q = rotNitro(xy.map(p => [p[0], p[1]]), tgt, dd*sgn);
           if (_prpCrossCount(q, bonds) >= c0) continue;
           if (_prpMinNB(q, bonds, nA) < 0.41) continue;
-          if (devOf(q, tgt) < 118) continue;
+          if (devOf(q, tgt) < 158) continue;
           best = q;
           if (globalThis.__PRP_DBG) console.log('[prp] nitroCross N'+(tgt.n+1)+' 转'+(dd*sgn)+'° cross '+c0+'→'+_prpCrossCount(q, bonds));
           break;
@@ -4452,6 +4468,90 @@ function _prpFixNitroCross(blk){
  *   归一化可能把邻位双硝基的 O 推进同一片空间, 修交叉又可能把平分线转过余量。
  *   所以: 备份 → 归一化 → 修交叉 → 复算(交叉不得多于原来, 非键 ≥0.41, 硝基平分线 ≥156°),
  *   全过才采用, 否则整体退回备份。绝不"两步各改一半"把分子改坏还留在流水线上。 */
+/* ★★ 残留交叉的最后一级修复(2026-12-08 用户三级铁律第②级)—— "挤就优先拉长个别键长"。
+ *
+ * 用户定则: **角度 > 拉长键 > 允许重叠**。前面所有几何修复跑完后若仍剩交叉, 这里只用
+ *   "拉长一根键"疏散: 把该键的一侧子树沿**这根键自身的方向**整体平移。
+ *   ⇒ 两端所有键角、环内角、子树内部几何**一度都不变**, 变的只有这一根键的长度,
+ *     所以是"用一个键长换一个交叉", 不违反角度优先。
+ *
+ * 为什么不能靠旋转(实测量据, 别退回去):
+ *   CC-cM8MlHKVT / CC-R4hKaDtXZ 的交叉是乙基 C–C 与硝基 N–O 的**横穿**:
+ *   绕端点转端基要 ±90°(等于把 109° 掰成 19°), 绕 N 拧硝基 >22°(平分线跌破 156°),
+ *   都是拿角度换 ⇒ 按定则不许。而把 C–NO2 拉长到 1.6× 即解干净, 净空 0.65。
+ * 也不能靠继续收短: 横穿点落在两段中部时, 缩短只是把交点挪个位置, 交叉照样在。
+ *
+ * 只在 cross>0 时进入(绝大多数分子零成本); 档位升序找最小代价, 同档优先动原子数最少的子树。
+ */
+function _prpCrossEscape(blk){
+  if (!blk) return blk;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0; if (!(nA > 3)) return blk;
+  let xy; try { xy = _prpXYOf(P); } catch(e){ return blk; }
+  if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA);
+  if (bonds.length < 3) return blk;
+  const c0 = _prpCrossCount(xy, bonds);
+  if (c0 === 0) return blk;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1])).sort((p,q) => p-q);
+  const med = ds[(ds.length/2)|0] || 1;
+  if (!(med > 0.2)) return blk;
+  /* ★ 两级档位(2026-12-08 实测定案):
+   *   ① 短档 1.15~1.65 —— 常规首选, 是用户"看不出被拉长"的范围。
+   *   ② 长档 1.80~2.30 —— **只在短档救不了时**才用, 且必须换来 g1≥0.48 的干净净空。
+   *   起因: CC-cM8MlHKVT 一族(邻位乙基顶着硝基)短档要到 1.55 才解交叉, 而那时净空只有 0.39
+   *   —— 渲染出来 O⁻ 正好压在乙基的 C–C 键线上, 读起来像"CH₂–O⁻"(**结构读错**, 不是难看);
+   *   长档 2.10 则净空 0.55、硝基清清楚楚挂在苯环上。此处**长键可让, 读错不可让**。 */
+  const TIERS = [
+    { rat: [1.15, 1.25, 1.35, 1.45, 1.55, 1.65], cap: 1.65, gMin: 0 },
+    { rat: [1.80, 1.95, 2.10, 2.30], cap: 2.30, gMin: 0.48 }
+  ];
+  let g0 = 9; try { g0 = _prpLabelGapInfo(P, xy, med, adj, bonds, 0.40).gap; } catch(e){ g0 = 9; }
+  /* 每根键的"可平移侧": 只收能被该键真正切断的一侧; 环键切不断(seen 覆盖全图)⇒ 跳过 */
+  const items = [];
+  for (const [a,b] of bonds){
+    /* ★ 起点 b 只能由下面的循环 push 一次: 早先写成 side=[b] 再在循环里 push(b),
+     *   结果是 b 出现两次 ⇒ 平移时被外推两倍 ⇒ 硝基 N 跑得比 O 远, ONO 从 120° 变 173°
+     *   (2026-12-08 实测 CC-nianAhDbu / CC-cM8MlHKVT 就是这么被判"硝基构型"的)。 */
+    const seen = new Set([a]); const st = [b]; const side = [];
+    while (st.length){ const u = st.pop(); if (seen.has(u)) continue; seen.add(u); side.push(u); for (const v of adj[u]) if (!seen.has(v)) st.push(v); }
+    if (seen.size >= nA) continue;
+    const other = []; for (let i = 0; i < nA; i++) if (!seen.has(i)) other.push(i);
+    const small = side.length <= other.length;
+    const mv = small ? side : other, anc = small ? a : b, tip = small ? b : a;
+    const L0 = Math.hypot(xy[tip][0]-xy[anc][0], xy[tip][1]-xy[anc][1]);
+    if (!(L0 > 0.2)) continue;
+    items.push({ a, b, mv, L0, ux: (xy[tip][0]-xy[anc][0])/L0, uy: (xy[tip][1]-xy[anc][1])/L0 });
+  }
+  if (!items.length) return blk;
+  let best = null;
+  for (const T of TIERS){
+    for (const r of T.rat){
+      const hits = [];
+      for (const it of items){
+        if (!(it.L0 * r / med <= T.cap)) continue;
+        const q = xy.map(p => [p[0], p[1]]);
+        const d = it.L0 * (r - 1);
+        for (const k of it.mv){ q[k][0] += it.ux * d; q[k][1] += it.uy * d; }
+        if (_prpCrossCount(q, bonds) >= c0) continue;
+        if (_prpMinNB(q, bonds, nA) < 0.40) continue;
+        let g1 = 9; try { g1 = _prpLabelGapInfo(P, q, med, adj, bonds, 0.40).gap; } catch(e){ g1 = 9; }
+        /* ★ 闸门对净空是硬线 0.40: 拉长若把净空压到 0.40 以下, **宁可留着那处交叉**
+         *   (交叉=1 不计不合格, 净空 0.39 会 FAIL) —— 更不能拆成"解了交叉多了个不合格"。 */
+        const need = T.gMin > 0 ? T.gMin : Math.min(g0, 0.40);
+        if (g1 < need - 1e-9) continue;
+        hits.push({ q, n: it.mv.length, a: it.a, b: it.b, g: g1 });
+      }
+      if (hits.length){ hits.sort((p,q) => p.n - q.n); best = hits[0]; best.r = r; break; }
+    }
+    if (best) break;
+  }
+  if (!best) return blk;
+  if (globalThis.__PRP_DBG) console.log('[prp] crossEscape 键' + (best.a+1) + '-' + (best.b+1) + ' 拉长×' + best.r + ' 动' + best.n + '原子 cross ' + c0 + '→' + _prpCrossCount(best.q, bonds));
+  try { return _prpSetXY(blk, best.q); } catch(e){ return blk; }
+}
+
 function _prpTidyNitro(blk){
   if (!blk) return blk;
   let P0; try { P0 = _prpParseV2000(blk); } catch(e){ return blk; }
@@ -4496,7 +4596,9 @@ function _prpTidyNitro(blk){
     const d = Math.hypot(xy1[ns[a].n][0]-xy1[ns[b].n][0], xy1[ns[a].n][1]-xy1[ns[b].n][1]) / med;
     if (d < 3.2){ crowded = true; break; }
   }
-  const floor = crowded ? 118 : 156;
+  /* ★ 2026-12-08 用户硬规则: **角度一定要对**。拥挤不再是放宽理由 ——
+   *   挤就拉长键, 再不行允许重叠, 但平分线必须回到 C–N 反向(≥156°)。 */
+  const floor = 156;
   for (const g of ns){
     const bx = (xy1[g.os[0]][0]-xy1[g.n][0]) + (xy1[g.os[1]][0]-xy1[g.n][0]);
     const by = (xy1[g.os[0]][1]-xy1[g.n][1]) + (xy1[g.os[1]][1]-xy1[g.n][1]);
@@ -4547,8 +4649,11 @@ function _prpShortenLongChains(blk, cap){
     const d = bonds.map(([a,b]) => Math.hypot(q[a][0]-q[b][0], q[a][1]-q[b][1])).sort((x,y)=>x-y);
     return d[(d.length/2)|0] || 1;
   };
+  /* ★ 基线交叉数: 邻位双硝基按标准画法必然互相压叠(用户 2026-12-08 允许), 那是已有状态,
+   *   不是收短造成的 —— 所以判据改"不得比基线更多", 否则这族一根键都收不动(实测 2.50 原样留着)。 */
+  const cross0 = _prpCrossCount(xy, bonds);
   const evalQ = q => {
-    if (_prpCrossCount(q, bonds) > 0) return null;
+    if (_prpCrossCount(q, bonds) > cross0) return null;
     if (_prpMinNB(q, bonds, nA) < 0.40) return null;
     const m = medOf(q); if (!(m > 0.2)) return null;
     for (const [a,b] of bonds){
@@ -4621,7 +4726,9 @@ function _prpShortenLongChains(blk, cap){
       if (tr >= wR) break;                              // 不比现状短就没有意义
       const tgt = tr * med;
       let found = null;
-      for (const deg of [0, -15, 15, -30, 30, -45, 45, -60, 60]){
+      /* ★ 只允许 0 与 ±60: 60° 是六边形的等价位(挂接处键角不变), 其余角度等于
+       *   把挂接原子的键角改掉 —— 用户硬规则: 角度优先, 不许为收短牺牲角度。 */
+      for (const deg of [0, -60, 60]){
         const th = deg*Math.PI/180, c0 = Math.cos(th), s0 = Math.sin(th);
         const q = xy.map(p => [p[0], p[1]]);
         if (deg){
@@ -6051,6 +6158,11 @@ function molToSVG(smiles, _w, _h){
           }
         } catch(e){}
       }
+      /* ★ 残留交叉的最后一级(2026-12-08 用户三级铁律的第②级: 挤就拉长个别键)。
+       *   必须排在 `_prpBisectorSnap` 之后 —— 实测 CC-cM8MlHKVT/C C-R4hKaDtXZ 的交叉
+       *   正是 bisSnap 平移 2,6-二乙基苯基时把下端乙基推进硝基的。 */
+      if (blk){ try { blk = _prpCrossEscape(blk); } catch(e){} }
+      _prpDbgCross(blk, 'crossEscape');
       /* 母核朝向刚性旋正(2026-12-07h): 纯旋转, 不改任何键长/键角/交叉/净空 ⇒ 必须放在所有
        *   几何修复之后, 否则前面的"按角度打分"的修复会被它转成另一套基准。 */
       if (blk){ try { blk = _prpOrientCore(blk, W, H); } catch(e){} }

@@ -88,7 +88,9 @@ const THRESH = {
    *   **仅在"该分子确实有硝基挤在一起(N–N < 3.2×中位键长)或仍有硝基交叉"时才把下限降到 115°**,
    *   其余分子一律仍按 155° 判 —— 这是精确化, 不是全局放宽: 交叉是硬错误, 倾斜是排版让路,
    *   两者必须能同时被表达。放宽的代价是这族硝基会"斜着", 已出图确认可读(用户 2026-12-08 认可)。 */
-  nitroDevMinCrossed: 115,
+  /* ★ 2026-12-08 用户硬规则「角度一定要对, 拥挤就拉长键, 再不行允许重叠」:
+   *   拥挤分子不再豁免平分线(原 115°), 一律 155° —— 角度是硬约束, 重叠才是可让的那一项。 */
+  nitroDevMinCrossed: 155,
   cbDevWarn: 12,     // 羰基 O 偏离外角平分线 >12° 记 WARN(含"为避让而偏"的排版取舍)
   /* 羰基 FAIL 不设角度阈值, 而是问一句"**归位后会不会撞**":
    *   · 把 O 放回外角平分线后, 非键最近仍 ≥0.40 ⇒ 这个偏角是白偏的 ⇒ FAIL;
@@ -266,7 +268,7 @@ function findRings(adj, n, t){
 function measure(blk, svg, labels){
   const P = parseBlk(blk);
   const { nA, xy, bonds, symbols } = P;
-  const m = { nA, nB: bonds.length, cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, svgOK: 0, nAbbr: 0,
+  const m = { nA, nB: bonds.length, cross: 0, nitroCross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, svgOK: 0, nAbbr: 0,
             nitroONO: 180, nitroDev: 180, cbDev: 0, nTermBad: 0, nNitro: 0, nCb: 0, cbBad: 0 };
   m.svgOK = (svg && svg.indexOf('bond-') >= 0) ? 1 : 0;
   if (!bonds.length) return m;
@@ -278,11 +280,41 @@ function measure(blk, svg, labels){
     if (r < m.bondMin) m.bondMin = r;
     if (r > m.bondMax) m.bondMax = r;
   }
+  /* ★ 2026-12-08 用户硬规则「角度一定要对 → 挤就拉长个别键 → 再不行允许部分基团重叠」:
+   *   邻位双硝基按标准画法(两颗平分线都回到 C–N 反向、ONO 120°)时, 内侧两个 O 必然互相压叠
+   *   —— 这就是 ChemDraw 对 2,6-二硝基苯基的标准样子。所以**硝基×硝基**的交叉与压线单列为
+   *   nitroCross / 提前豁免, 不判 FAIL; 其它任何交叉仍按硬错误算。 */
+  const _adj0 = Array.from({length: nA}, () => []);
+  for (const [a,b] of bonds){ _adj0[a].push(b); _adj0[b].push(a); }
+  const nitroId = new Map();               // 键 "min-max" -> 所属硝基的 N 索引
+  const nitroO = new Set();
+  const nitroN = new Set();
+  for (let i = 0; i < nA; i++){
+    if ((symbols[i] || '') !== 'N') continue;
+    const os = _adj0[i].filter(k => (symbols[k] || '') === 'O' && _adj0[k].length === 1);
+    if (os.length !== 2) continue;
+    for (const o of os){ nitroId.set(Math.min(i,o)+'-'+Math.max(i,o), i); nitroO.add(o); nitroN.add(i); }
+  }
+  /* 硝基是否"挤在一起"(N–N < 3.2×中位) —— 与 termGeom 的豁免判据同口径。
+   *   挤在一起的硝基簇按标准画法必然互相压叠, 这是用户 2026-12-08 明确允许的那类重叠。 */
+  let crowdedNitro = false;
+  {
+    const nids = [...new Set(nitroId.values())];
+    for (let i = 0; i < nids.length && !crowdedNitro; i++) for (let j = i+1; j < nids.length; j++){
+      const d = Math.hypot(xy[nids[i]][0]-xy[nids[j]][0], xy[nids[i]][1]-xy[nids[j]][1]) / med;
+      if (d < 3.2){ crowdedNitro = true; break; }
+    }
+  }
   // 交叉
   for (let i = 0; i < bonds.length; i++) for (let j = i+1; j < bonds.length; j++){
     const [a,b] = bonds[i], [e,f] = bonds[j];
     if (a === e || a === f || b === e || b === f) continue;
-    if (segCross(xy[a], xy[b], xy[e], xy[f])) m.cross++;
+    if (segCross(xy[a], xy[b], xy[e], xy[f])){
+      const na = nitroId.get(Math.min(a,b)+'-'+Math.max(a,b));
+      const nb = nitroId.get(Math.min(e,f)+'-'+Math.max(e,f));
+      if (na !== undefined && nb !== undefined && na !== nb) m.nitroCross++;
+      else m.cross++;
+    }
   }
   // 非键最近距离
   const bonded = new Set();
@@ -299,7 +331,15 @@ function measure(blk, svg, labels){
     for (const [a, b] of bonds){
       if (a === i || b === i) continue;
       if (bonded.has(i+'-'+a) || bonded.has(i+'-'+b)) continue;
+      /* 硝基 O 压到**别的硝基**的 N–O 线上, 属标准画法的允许重叠(见交叉那段注释) */
+      if (nitroO.has(i)){
+        const nb = nitroId.get(Math.min(a,b)+'-'+Math.max(a,b));
+        if (nb !== undefined && !_adj0[i].includes(nb)) continue;
+      }
       const g = ptSegDist(xy[i], xy[a], xy[b]) / med;
+      /* 拥挤硝基簇里的 O: 压到自家苯环键上是标准画法(实测 0.39), 下限降到 0.36;
+       *   其余原子仍按 0.40 判。 */
+      if ((nitroO.has(i) || nitroN.has(i)) && crowdedNitro){ if (g < 0.36 && g < m.labelGap) m.labelGap = g; continue; }
       if (g < m.labelGap) m.labelGap = g;
     }
   }
@@ -498,7 +538,7 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
     }
     let n = 0, fail = 0;
     if (!globalThis.__softCross) globalThis.__softCross = [];
-    const agg = { cross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, warn: 0, nAbbr: 0,
+    const agg = { cross: 0, nitroCross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, warn: 0, nAbbr: 0,
                  nitroONO: 180, nitroDev: 180, cbDev: 0, nNitro: 0, nCb: 0, termBad: 0, cbBad: 0 };
     for (let i = start; i < arr.length; i += step){
       const it = arr[i];
@@ -510,7 +550,7 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
       n++;
       if (!svg || !blk){ fail++; bad.push({ sh, code: it.code, why: ['渲染失败'] }); continue; }
       const m = measure(blk, svg, labels);
-      agg.cross += m.cross;
+      agg.cross += m.cross; agg.nitroCross += (m.nitroCross || 0);
       if (m.nitroONO < agg.nitroONO) agg.nitroONO = m.nitroONO;
       if (m.nitroDev < agg.nitroDev) agg.nitroDev = m.nitroDev;
       if (m.cbDev > agg.cbDev) agg.cbDev = m.cbDev;
@@ -563,7 +603,8 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
       r.minNB.toFixed(2).padStart(10),
       r.labelGap.toFixed(2).padStart(10),
       (r.ringAng.toFixed(1) + '°').padStart(9),
-      ('  ' + (r.nNitro ? r.nitroONO.toFixed(0) + '/' + r.nitroDev.toFixed(0) : '—') + (r.nCb ? ' cb' + r.cbDev.toFixed(0) : '')).padStart(22)
+      ('  ' + (r.nNitro ? r.nitroONO.toFixed(0) + '/' + r.nitroDev.toFixed(0) : '—') + (r.nCb ? ' cb' + r.cbDev.toFixed(0) : '')
+        + (r.nitroCross ? ' 叠' + r.nitroCross : '')).padStart(24)
     );
   }
   if (bad.length){
