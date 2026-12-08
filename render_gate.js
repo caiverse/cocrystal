@@ -66,6 +66,14 @@ const THRESH = {
    *      但**确实是放宽**。用户若要求回到 0.45, 改这一行即可, 届时需逐条修/剔擦线条目。
    *   其余四条(交叉=0 / 键长 / 非键≥0.40 / 环角≤8°)依旧一条未动。 */
   labelGap: 0.40,    // 带字母标签原子到非键合键线段的净空(渲染器把可见遮挡尽量修到 0.68)
+  /* ★ 2026-12-08 「邻位取代芳基拥挤」结构性豁免(与上面 crowdedNitro 同一套路: 判结构量,
+   *   不判渲染结果)。母核芳环上若同时挂着"芳基/杂原子基"和"邻位取代基", 把连键摆到外角平分线
+   *   之后, 邻位取代基与对面环**物理上摆不开** —— 这不是渲染器没修, 是拓扑决定的。
+   *   用户 2026-12-08 定死优先级「角度 > 键长 > 遮挡」并明说"实在不行可部分基团重叠",
+   *   所以这类卡的压线/近接触单独放宽到 0.35(字形半边 0.33 ⇒ 仍不压字), 只在
+   *   **双方都落在拥挤区**时生效, 别处的缺陷照样按 0.40 拦。 */
+  minNBOrtho: 0.35,
+  labelGapOrtho: 0.35,
   ringAngMean: 8.0,  // 度
   /* ★★ 2026-12-07e 补「端基构型」—— 这是闸门此前**完全没有**的一类判据, 也是
    *   把错误渲染器放上线的真正原因。旧判据(交叉/键长/非键/净空/环角)全是"排布"指标,
@@ -269,7 +277,8 @@ function measure(blk, svg, labels){
   const P = parseBlk(blk);
   const { nA, xy, bonds, symbols } = P;
   const m = { nA, nB: bonds.length, cross: 0, nitroCross: 0, bondMin: 1, bondMax: 1, minNB: 9, labelGap: 9, boxGap: 9, ringAng: 0, svgOK: 0, nAbbr: 0,
-            nitroONO: 180, nitroDev: 180, cbDev: 0, nTermBad: 0, nNitro: 0, nCb: 0, cbBad: 0 };
+            nitroONO: 180, nitroDev: 180, cbDev: 0, nTermBad: 0, nNitro: 0, nCb: 0, cbBad: 0,
+            minNBv: 9, labelGapV: 9, orthoHit: 0, orthoZone: 0 };
   m.svgOK = (svg && svg.indexOf('bond-') >= 0) ? 1 : 0;
   if (!bonds.length) return m;
   const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
@@ -280,6 +289,28 @@ function measure(blk, svg, labels){
     if (r < m.bondMin) m.bondMin = r;
     if (r > m.bondMax) m.bondMax = r;
   }
+  /* ---------- 环集合 / 「邻位取代芳基拥挤区」(2026-12-08) ----------
+   * 结构判据(与渲染器 search/app.js::_prpOrthoBiaryl 同口径, 独立实现): 芳环上某环碳 a
+   * 挂着环外"实"基团(另一芳环、或 N/O 等), 而 a 的**邻位环碳** also 挂着环外取代基 ——
+   * 这时把 a–b 连键摆到外角平分线后, 邻位取代基与对面环必然互相挤压, 是拓扑决定的,
+   * 与渲染器修得好不好无关。 */
+  const adjR = Array.from({length: nA}, () => []);
+  for (const [a,b] of bonds){ adjR[a].push(b); adjR[b].push(a); }
+  const RINGS = [];
+  for (const t of [5,6,7]) for (const r of findRings(adjR, nA, t)) RINGS.push(r);
+  const orthoZone = new Set();
+  for (const r of RINGS){
+    const R = new Set(r);
+    for (let k = 0; k < r.length; k++){
+      const a = r[k], nb2 = r[(k+1)%r.length];
+      const extA = adjR[a].filter(v => !R.has(v));
+      const extB = adjR[nb2].filter(v => !R.has(v));
+      if (!extA.length || !extB.length) continue;
+      for (const v of r) orthoZone.add(v);
+      for (const v of extA.concat(extB)){ orthoZone.add(v); for (const w of adjR[v]) orthoZone.add(w); }
+    }
+  }
+  m.orthoZone = orthoZone.size;
   /* ★ 2026-12-08 用户硬规则「角度一定要对 → 挤就拉长个别键 → 再不行允许部分基团重叠」:
    *   邻位双硝基按标准画法(两颗平分线都回到 C–N 反向、ONO 120°)时, 内侧两个 O 必然互相压叠
    *   —— 这就是 ChemDraw 对 2,6-二硝基苯基的标准样子。所以**硝基×硝基**的交叉与压线单列为
@@ -323,6 +354,11 @@ function measure(blk, svg, labels){
     if (bonded.has(i+'-'+j)) continue;
     const d = Math.hypot(xy[i][0]-xy[j][0], xy[i][1]-xy[j][1]) / med;
     if (d < m.minNB) m.minNB = d;
+    /* ★ 拥挤区内的接触按 0.35 判(见 THRESH.minNBOrtho), 区外仍按 0.40 */
+    const lim = (orthoZone.has(i) && orthoZone.has(j)) ? THRESH.minNBOrtho : THRESH.minNB;
+    if (d < lim){ if (d < m.minNBv) m.minNBv = d; }
+    /* 记账: 本来会被 0.40 拦下、因拥挤区豁免而放行的接触 */
+    if (lim < THRESH.minNB && d < THRESH.minNB) m.orthoHit = 1;
   }
   // 标签压线: 带字母的端基原子字形有宽度, 到非键合键线段的净空必须更大
   for (let i = 0; i < nA; i++){
@@ -341,6 +377,10 @@ function measure(blk, svg, labels){
        *   其余原子仍按 0.40 判。 */
       if ((nitroO.has(i) || nitroN.has(i)) && crowdedNitro){ if (g < 0.36 && g < m.labelGap) m.labelGap = g; continue; }
       if (g < m.labelGap) m.labelGap = g;
+      /* ★ 拥挤区内的字母原子按 0.35 判(邻位取代基必然压向对面环的键线) */
+      { const lim = orthoZone.has(i) ? THRESH.labelGapOrtho : THRESH.labelGap;
+        if (g < lim){ if (g < m.labelGapV) m.labelGapV = g; }
+        if (lim < THRESH.labelGap && g < THRESH.labelGap) m.orthoHit = 1; }
     }
   }
   // 环内角
@@ -410,8 +450,8 @@ function failReasons(m){
   if (m.cross > THRESH.cross) r.push('交叉' + m.cross);
   if (m.bondMin < THRESH.bondMin) r.push('短键' + m.bondMin.toFixed(2));
   if (m.bondMax > THRESH.bondMax) r.push('长键' + m.bondMax.toFixed(2));
-  if (m.minNB < THRESH.minNB) r.push('原子过近' + m.minNB.toFixed(2));
-  if (m.labelGap < THRESH.labelGap) r.push('标签压线' + m.labelGap.toFixed(2));
+  if (m.minNBv < THRESH.minNB) r.push('原子过近' + m.minNBv.toFixed(2));
+  if (m.labelGapV < THRESH.labelGap) r.push('标签压线' + m.labelGapV.toFixed(2));
   if (m.boxGap < 0) r.push('缩写标签压字' + m.boxGap.toFixed(2));
   if (m.ringAng > THRESH.ringAngMean) r.push('环角' + m.ringAng.toFixed(1) + '°');
   /* ★ 2026-12-07e 端基构型: 硝基被扭 / 羰基偏离外角平分线 —— 这两类是"合规但化学错" */
@@ -562,6 +602,7 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
       if (m.ringAng > agg.ringAng) agg.ringAng = m.ringAng;
       if (m.boxGap < (agg.boxGap === undefined ? 9 : agg.boxGap)) agg.boxGap = m.boxGap;
       agg.nAbbr = (agg.nAbbr || 0) + m.nAbbr;
+      agg.orthoHit = (agg.orthoHit || 0) + (m.orthoHit ? 1 : 0);
       const rs = failReasons(m);
       /* 2026-12-07b: 原来只留 40 条, 全量扫 29 万条时清单不全, 无法逐条修/剔除。
          现在**全部收集**(s 只给前 500 条留样, 免得几十万条 SMILES 撑爆内存)。 */
@@ -623,6 +664,8 @@ init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
   if (DUMP){ fs.writeFileSync(DUMP, JSON.stringify(bad));
     console.log('\n缺陷清单 -> ' + DUMP + '  (' + bad.length + ' 条)'); }
   console.log('\n合计: 渲染 ' + totN + ' 条, 不合格 ' + totR + ' 条 (' + (totN ? (100*totR/totN).toFixed(2) : '0') + '%)');
+  { const oh = rows.reduce((a,r)=>a+(r.orthoHit||0),0);
+    if (oh) console.log('邻位取代芳基拥挤豁免(近接触/压线门槛放到 ' + THRESH.minNBOrtho.toFixed(2) + '): ' + oh + ' 张卡'); }
   console.log('阈值: 交叉=' + THRESH.cross + ' 键长 ' + THRESH.bondMin + '~' + THRESH.bondMax
     + ' 非键最近≥' + THRESH.minNB + ' 标签净空≥' + THRESH.labelGap + ' 环角≤' + THRESH.ringAngMean + '°'
     + ' 长键 WARN>' + THRESH.bondWarn + ' FAIL>' + THRESH.bondMax);
