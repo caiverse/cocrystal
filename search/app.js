@@ -3555,31 +3555,43 @@ function _prpFixCarbonylSpread(blk){
         const C = Math.cos(delta), S = Math.sin(delta);
         const sub = new Set([w]), st = [w];
         while (st.length){ const x = st.pop(); for (const y of adj[x]){ if (y === i || sub.has(y)) continue; sub.add(y); st.push(y); } }
-        const nx = cur.map(p => p.slice());
+        const rot0 = cur.map(p => p.slice());
         for (const a of sub){
           const dx = cur[a][0]-cur[i][0], dy = cur[a][1]-cur[i][1];
-          nx[a] = [cur[i][0]+dx*C-dy*S, cur[i][1]+dx*S+dy*C];
+          rot0[a] = [cur[i][0]+dx*C-dy*S, cur[i][1]+dx*S+dy*C];
         }
-        const u = [nx[fixed][0]-nx[i][0], nx[fixed][1]-nx[i][1]];
-        const v = [nx[w][0]-nx[i][0], nx[w][1]-nx[i][1]];
-        const lu = Math.hypot(u[0],u[1])||1, lv = Math.hypot(v[0],v[1])||1;
-        const bx = -(u[0]/lu+v[0]/lv), by = -(u[1]/lu+v[1]/lv), bl = Math.hypot(bx,by);
-        if (!(bl > 0.35)) continue;
+        const L0 = Math.hypot(rot0[w][0]-rot0[i][0], rot0[w][1]-rot0[i][1]);
+        if (!(L0 > 0.2)) continue;
         const o = os[0], r = Math.hypot(cur[o][0]-cur[i][0], cur[o][1]-cur[i][1]);
         if (!(r > 0.2)) continue;
-        nx[o] = [nx[i][0]+bx/bl*r, nx[i][1]+by/bl*r];
-        if (_prpMinNB(nx, bonds, nA) < 0.40) continue;
-        if (_prpCrossCount(nx, bonds) > crossBase) continue;
-        let g = 9; try { g = _prpLabelGapInfo(P, nx, med, adj, bonds).gap; } catch(e){}
-        if (g < Math.min(gBase, 0.42) - 0.02) continue;
-        let mn = 999;
-        for (let x = 0; x < 3; x++) for (let y = x+1; y < 3; y++){
-          const hh = [fixed, w, o];
-          const t = sepOf(ang(nx,i,hh[x]), ang(nx,i,hh[y]));
-          if (t < mn) mn = t;
+        /* ★ 用户死规则: 转过去就撞 ⇒ 沿新键轴逐档拉长, 首个通过即停(刚性平移, 不改任何角) */
+        const ux = (rot0[w][0]-rot0[i][0])/L0, uy = (rot0[w][1]-rot0[i][1])/L0;
+        for (const f of [1.00, 1.15, 1.30, 1.45, 1.60, 1.80]){
+          if (f > 1 && L0*f/med > 2.45) break;
+          const sh = (f-1)*L0;
+          const nx = rot0.map(p => p.slice());
+          for (const a of sub) nx[a] = [rot0[a][0]+ux*sh, rot0[a][1]+uy*sh];
+          const u = [nx[fixed][0]-nx[i][0], nx[fixed][1]-nx[i][1]];
+          const v = [nx[w][0]-nx[i][0], nx[w][1]-nx[i][1]];
+          const lu = Math.hypot(u[0],u[1])||1, lv = Math.hypot(v[0],v[1])||1;
+          const bx = -(u[0]/lu+v[0]/lv), by = -(u[1]/lu+v[1]/lv), bl = Math.hypot(bx,by);
+          if (!(bl > 0.35)) continue;
+          nx[o] = [nx[i][0]+bx/bl*r, nx[i][1]+by/bl*r];
+          const _nbx = _prpMinNB(nx, bonds, nA);
+            const _crx = _prpCrossCount(nx, bonds);
+          if (_crx > crossBase){ if (globalThis.__PRP_DBG>=2) console.log('   [fx] cross', _crx, '>', crossBase); continue; }
+          let g = 9; try { g = _prpLabelGapInfo(P, nx, med, adj, bonds).gap; } catch(e){}
+          if (g < Math.min(gBase, 0.42) - 0.02) continue;
+          let mn = 999;
+          for (let x = 0; x < 3; x++) for (let y = x+1; y < 3; y++){
+            const hh = [fixed, w, o];
+            const t = sepOf(ang(nx,i,hh[x]), ang(nx,i,hh[y]));
+            if (t < mn) mn = t;
+          }
+          if (mn < 100) continue;
+          if (!pick || mn > pick.mn) pick = { nx: nx, mn: mn };
+          break;   // 最短够用
         }
-        if (mn < 100) continue;
-        if (!pick || mn > pick.mn) pick = { nx: nx, mn: mn };
       }
     }
     if (pick){ cur = pick.nx; changed++; if (globalThis.__PRP_DBG) console.log('[prp] fixCarbonylSpread', i+1, pick.mn.toFixed(0)); }
