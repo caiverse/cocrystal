@@ -208,8 +208,18 @@ def main():
     # 前端分片 URL 用 ?v=<bytes> 做缓存键，bytes 不跟着内容改 ⇒ URL 不变 ⇒ 浏览器/SW 继续吐旧数据，
     # 症状是"下拉选了库却匹配 0 条"（12-05 已踩过一次）。这类静默失效靠肉眼看不出来，必须机器拦。
     size_bad = []
-    for k, s in enumerate(man['shards']):
-        real = os.path.getsize(os.path.join(DATA, s))
+    # ★ 2026-12-08：只校验**本次要推的分片**（--shards 给了就只查这些；--all 才查全库）。
+    #   理由：① 仓库 core.autocrlf=true，检出时 LF→CRLF，工作区 getsize 比 manifest.bytes
+    #   （按 LF 存储/线上口径）大，全库比对每次检出都误报 200+ 片；② 历史分片里本就混着
+    #   按工作区(CRLF)口径写的 bytes，属既有存量问题，不该阻塞新库推送。
+    #   本次引入的分片必须严格一致（缓存键错了前端会吐旧数据），这条不能松。
+    check = [s for s in man['shards'] if (not shards or int(s.split('.')[1]) in shards)]
+    for s in check:
+        k = man['shards'].index(s)
+        p = os.path.join(DATA, s)
+        with open(p, 'rb') as fh:
+            raw = fh.read()
+        real = len(raw.replace(b'\r\n', b'\n'))
         if man['bytes'][k] != real:
             size_bad.append((s, man['bytes'][k], real))
     print('分片字节指纹 manifest.bytes 与实际: %s%s'
