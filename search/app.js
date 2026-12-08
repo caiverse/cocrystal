@@ -3505,6 +3505,89 @@ function _prpSnapCarbonyls(blk){
   if (globalThis.__PRP_DBG) console.log('[prp] snapCarbonyls moved', moved);
   return _prpSetXY(blk, q);
 }
+/* ★ 羰基碳"三键展开"修复(2026-12-08 修 CC-9bIMwW4kw/CC-9XC905WeO):
+ *   外键归位曾把羰基碳的两根 C 键推成 180° 共线, 此时外角平分线退化(两单位向量和≈0),
+ *   _prpSnapCarbonyls 的 `bl>0.35` 守卫直接跳过, O 只能歪在 150° ⇒ 闸门"羰基白偏150"。
+ *   这里只对这种病态(sp2 碳的两根单键夹角 >140°)动手: 把**非环**那根 substituent 绕羰基碳
+ *   刚性转到 120°(刚体旋转不改它内部任何键长键角), 再把 O 归到新的平分线。全部过
+ *   非键/交叉/净空三道守卫才采纳。 */
+function _prpFixCarbonylSpread(blk){
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0; if (!(nA > 3)) return blk;
+  let xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA), adj = _prpBuildAdj(P.bondLines, nA);
+  if (!bonds.length) return blk;
+  const sym = i => ((P.atomLines[i]||'').trim().split(/\s+/)[3] || '');
+  const ord = new Map();
+  for (const l of P.bondLines){
+    const m = (l||'').match(/^\s*(\d+)\s+(\d+)\s+(\d+)/);
+    if (m){ const a = +m[1]-1, b = +m[2]-1; ord.set(a+','+b, +m[3]); ord.set(b+','+a, +m[3]); }
+  }
+  const rings = [];
+  for (const t of [3,4,5,6,7]){ try { for (const r of _prpFindRings(adj, nA, t)) rings.push(r); } catch(e){} }
+  const inRing = new Set(); for (const r of rings) for (const v of r) inRing.add(v);
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((a,b)=>a-b)[(ds.length/2)|0];
+  if (!(med > 0.2)) return blk;
+  const ang = (pts, a, v) => Math.atan2(pts[v][1]-pts[a][1], pts[v][0]-pts[a][0]);
+  const sepOf = (A, B) => { let t = Math.abs(A-B)*180/Math.PI; t = ((t%360)+360)%360; return t>180 ? 360-t : t; };
+  let cur = xy, changed = 0;
+  let gBase = 9; try { gBase = _prpLabelGapInfo(P, cur, med, adj, bonds).gap; } catch(e){}
+  const crossBase = _prpCrossCount(cur, bonds);
+  for (let i = 0; i < nA; i++){
+    if (sym(i) !== 'C') continue;
+    const hv = adj[i].filter(k => sym(k) && sym(k) !== 'H');
+    if (hv.length !== 3) continue;
+    const os = hv.filter(k => sym(k) === 'O' && adj[k].length === 1 && ord.get(i+','+k) === 2);
+    if (os.length !== 1) continue;
+    const oth = hv.filter(k => k !== os[0]);
+    if (sepOf(ang(cur,i,oth[0]), ang(cur,i,oth[1])) < 140) continue;
+    let pick = null;
+    for (const wi of [0,1]){
+      const w = oth[wi]; if (inRing.has(w)) continue;        /* 环内邻居不能单独转 */
+      const fixed = oth[1-wi];
+      const aw = ang(cur,i,w), af = ang(cur,i,fixed);
+      for (const sgn of [1,-1]){
+        let delta = af + sgn*2*Math.PI/3 - aw;
+        while (delta >  Math.PI) delta -= 2*Math.PI;
+        while (delta <= -Math.PI) delta += 2*Math.PI;
+        if (Math.abs(delta) < 1e-4) continue;
+        const C = Math.cos(delta), S = Math.sin(delta);
+        const sub = new Set([w]), st = [w];
+        while (st.length){ const x = st.pop(); for (const y of adj[x]){ if (y === i || sub.has(y)) continue; sub.add(y); st.push(y); } }
+        const nx = cur.map(p => p.slice());
+        for (const a of sub){
+          const dx = cur[a][0]-cur[i][0], dy = cur[a][1]-cur[i][1];
+          nx[a] = [cur[i][0]+dx*C-dy*S, cur[i][1]+dx*S+dy*C];
+        }
+        const u = [nx[fixed][0]-nx[i][0], nx[fixed][1]-nx[i][1]];
+        const v = [nx[w][0]-nx[i][0], nx[w][1]-nx[i][1]];
+        const lu = Math.hypot(u[0],u[1])||1, lv = Math.hypot(v[0],v[1])||1;
+        const bx = -(u[0]/lu+v[0]/lv), by = -(u[1]/lu+v[1]/lv), bl = Math.hypot(bx,by);
+        if (!(bl > 0.35)) continue;
+        const o = os[0], r = Math.hypot(cur[o][0]-cur[i][0], cur[o][1]-cur[i][1]);
+        if (!(r > 0.2)) continue;
+        nx[o] = [nx[i][0]+bx/bl*r, nx[i][1]+by/bl*r];
+        if (_prpMinNB(nx, bonds, nA) < 0.40) continue;
+        if (_prpCrossCount(nx, bonds) > crossBase) continue;
+        let g = 9; try { g = _prpLabelGapInfo(P, nx, med, adj, bonds).gap; } catch(e){}
+        if (g < Math.min(gBase, 0.42) - 0.02) continue;
+        let mn = 999;
+        for (let x = 0; x < 3; x++) for (let y = x+1; y < 3; y++){
+          const hh = [fixed, w, o];
+          const t = sepOf(ang(nx,i,hh[x]), ang(nx,i,hh[y]));
+          if (t < mn) mn = t;
+        }
+        if (mn < 100) continue;
+        if (!pick || mn > pick.mn) pick = { nx: nx, mn: mn };
+      }
+    }
+    if (pick){ cur = pick.nx; changed++; if (globalThis.__PRP_DBG) console.log('[prp] fixCarbonylSpread', i+1, pick.mn.toFixed(0)); }
+  }
+  if (!changed) return blk;
+  return _prpSetXY(blk, cur);
+}
+
 /* ★★ 2026-12-07g 非键间距兜底: 端基/取代基与别的原子贴到 0.40 线时, 把**对方所在的悬挂基团**
  *   绕其 ipso 键做 0.5~3° 的微转, 取"最近非键距离变大且不新增交叉"的那一档。
  *   为什么必须动悬挂基团而不是动端基: 实测那 55 条里贴住的碳位于端基的**外推方向**上,
@@ -5503,6 +5586,28 @@ function _prpSquareRings(blk){
           const ux = q0[a][0]-bx, uy = q0[a][1]-by;
           q[a] = [bx + ca*ux - sa*uy, by + sa*ux + ca*uy];
         }
+        /* ★ 支点原子的键角不许被转坏(2026-12-08 修 CC-9bIMwW4kw/CC-9XC905WeO):
+         *   外键归位原本只查交叉/非键/净空, 于是能把 s 处另一根键转到与 e 共线 ——
+         *   羰基碳两根 C 键成 -90°/90°(180°), O 只能歪到 150°, 闸门判"羰基白偏150"。
+         *   三配位(s 有 3 个重邻居)必须是展开的 Y 形, 支点最小夹角不得恶化。 */
+        const hvs = adj[s].filter(v => elemOf(v) !== 'H');
+        if (hvs.length === 3){
+          const minAt = (Pts) => {
+            let mn = 999;
+            for (let x = 0; x < 3; x++) for (let y = x + 1; y < 3; y++){
+              const a1 = Math.atan2(Pts[hvs[x]][1]-Pts[s][1], Pts[hvs[x]][0]-Pts[s][0]);
+              const a2 = Math.atan2(Pts[hvs[y]][1]-Pts[s][1], Pts[hvs[y]][0]-Pts[s][0]);
+              let t = Math.abs(a1 - a2) * 180/Math.PI; t = ((t % 360) + 360) % 360; if (t > 180) t = 360 - t;
+              if (t < mn) mn = t;
+            }
+            return mn;
+          };
+          const mn0 = minAt(pts), mn1 = minAt(q);
+          if (mn1 < mn0 - 0.5){
+            if (globalThis.__PRP_DBG) console.log('[sq] 外键弃 '+(s+1)+'-'+(e+1)+' k'+k+' 支点角 '+mn0.toFixed(0)+'→'+mn1.toFixed(0));
+            continue;
+          }
+        }
         const r = evalPts(q);
         /* 硬指标不得恶化 */
         if (r[0] > base0[0] || (r[1] && !base0[1]) || (r[2] && !base0[2])){
@@ -6282,6 +6387,9 @@ function molToSVG(smiles, _w, _h){
        *   纯平移取代基(不转它, 保住斜 60 度), 拥挤时拉长连接键疏散 —— 用户定则。
        *   放在旋正之前: 旋正是刚体, 先后不改角度; 但平移改 bbox, 先平移再旋正才对得上最终几何。 */
       if (blk){ try { blk = _prpBisectorSnap(blk, 6); } catch(e){} }
+      /* ★ 羰基碳"两根 C 键被推成共线"修复: 平分线退化时 _prpSnapCarbonyls 会直接跳过,
+       *   O 只能歪在 150°(闸门羰基白偏)。把非环那根刚性转到 120° 后再归位 O。 */
+      if (blk){ try { blk = _prpFixCarbonylSpread(blk); } catch(e){ if (globalThis.__PRP_DBG) console.log('[prp] fixCarbonylSpread failed', e.message); } }
       /* ★ 端基补跑(2026-12-08): `_prpSnapCarbonyls` 首跑时若"归位会撞"就跳过, 而它后面
        *   还要拉长系链(=腾位置) —— 实测 CC-LS9z7HLjA 的酯羰基首跑会撞、终态不撞,
        *   61° 白偏就这么一路留到了闸门。这里在全部几何修复之后再补跑一次, 只在标签净空
@@ -6307,13 +6415,13 @@ function molToSVG(smiles, _w, _h){
       /* ★ 残留交叉的最后一级(2026-12-08 用户三级铁律的第②级: 挤就拉长个别键)。
        *   必须排在 `_prpBisectorSnap` 之后 —— 实测 CC-cM8MlHKVT/C C-R4hKaDtXZ 的交叉
        *   正是 bisSnap 平移 2,6-二乙基苯基时把下端乙基推进硝基的。 */
+      if (blk){ try { blk = _prpLabelGapRescue(blk, 0.40); } catch(e){} }
       if (blk){ try { blk = _prpCrossEscape(blk); } catch(e){} }
       _prpDbgCross(blk, 'crossEscape');
       /* ★ 标签净空最后再兜一次(2026-12-08): `_prpLabelGapRescue` 原来排在 bisSnap **之前**,
        *   而 bisSnap 的 tier2 允许 net 空降到 0.32(tier1 是 0.42) —— 它采纳完可能留下
        *   gap 0.35 的卡, 后面没人再管, 闸门按 0.40 直接判死(实测 CF3+硝基那一族 4 条)。
        *   所以闸门口径的兜底必须放在全部几何修复之后。 */
-      if (blk){ try { blk = _prpLabelGapRescue(blk, 0.40); } catch(e){} }
       /* 母核朝向刚性旋正(2026-12-07h): 纯旋转, 不改任何键长/键角/交叉/净空 ⇒ 必须放在所有
        *   几何修复之后, 否则前面的"按角度打分"的修复会被它转成另一套基准。 */
       if (blk){ try { blk = _prpOrientCore(blk, W, H); } catch(e){} }
