@@ -194,8 +194,19 @@ function termGeom(blk, P){
     if (dev > r.cbDev) r.cbDev = dev;
     if (dev > THRESH.cbDevWarn){
       const rr = Math.hypot(xy[os[0]][0]-xy[i][0], xy[os[0]][1]-xy[i][1]);
-      const legal = nbAt(os[0], xy[i][0] + bx/bl*rr, xy[i][1] + by/bl*rr) >= THRESH.minNB;
-      if (legal) r.cbBad++;          // 白偏 —— 归位不会撞, 却还是歪的
+      const tx = xy[i][0] + bx/bl*rr, ty = xy[i][1] + by/bl*rr;
+      /* ★ 2026-12-08 补一条:"归位就撞"不只指撞原子, 还包括**压到别的键线上**。
+       *   实测 CC-LS9z7HLjA 的酯羰基: 原子最近 0.51(判为白偏), 真把它挪回去
+       *   却有 0.16×中位的键线净空 ⇒ 挪了就是一张压线卡。归位后既撞原子又压键线的, 归为
+       *   排版取舍(WARN), 不算"白偏"。判据与标签净空同口径(0.40), 不另设松紧。 */
+      let segGap = 9;
+      for (const [a, b] of bonds){
+        if (a === os[0] || b === os[0]) continue;
+        const g = ptSegDist([tx, ty], xy[a], xy[b]) / medAll;
+        if (g < segGap) segGap = g;
+      }
+      const legal = nbAt(os[0], tx, ty) >= THRESH.minNB && segGap >= THRESH.labelGap;
+      if (legal) r.cbBad++;          // 白偏 —— 归位既不撞原子也不压键线, 却还是歪的
     }
   }
   return r;

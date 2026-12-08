@@ -3413,7 +3413,10 @@ function _prpSnapCarbonyls(blk){
   const dbl = new Set();
   for (const line of P.bondLines){
     const m = (line||'').match(/^\s*(\d+)\s+(\d+)\s+(\d+)/);
-    if (m && +m[3] === 2){ dbl.add((+m[1]-1)+'-'+(+m[2]-1)); }
+    /* ★ 双向都要登记(2026-12-08): molblock 的键行不保证小号在前, 只登记 a-b 时,
+     *   若某根 C=O 写成 "O C 2", 下面 `dbl.has(i+'-'+k)` 就永远查不到 ⇒ 这个羰基被静默跳过,
+     *   61° 白偏一路留到闸门(实测 CC-LS9z7HLjA)。 */
+    if (m && +m[3] === 2){ const A = +m[1]-1, B = +m[2]-1; dbl.add(A+'-'+B); dbl.add(B+'-'+A); }
   }
   const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
   const med = ds.slice().sort((x,y)=>x-y)[(ds.length/2)|0];
@@ -3534,6 +3537,302 @@ function _prpMinNBRescue(blk, floor){
   if (globalThis.__PRP_DBG) console.log('[prp] minNBRescue acts', acts);
   return _prpSetXY(blk, xy);
 }
+/* ★★ 标签压线兜底（2026-12-08 第二版）—— 用户定则:
+ *   "先应该拉长单键，拉长后还不行，允许小部分重叠。不建议为了不遮挡而扭曲。"
+ *   第一版是**绕挂接键转整个取代基**去躲开键线, 实测把异丙基扭成
+ *   "一根甲基与主链共线、另一根偏 20°"的怪角度, 用户直接驳回。
+ *   现在只做**平移式拉长**: 把拥挤一侧的原子沿某根可转单键方向整体推远(键变长, 角度一个不动),
+ *   按 1.08→1.45 倍逐档试; 拉到上限仍不够就让净空停在"小部分重叠"上,
+ *   取过程中最好的一档(用户明确允许)。绝不转动任何基团。
+ *   只处理 gap < 0.40 的分子(全库约 0.5%), 对正常卡零开销。 */
+function _prpLabelGapRescue(blk, floor){
+  if (!blk) return blk;
+  const FL = (typeof floor === 'number') ? floor : 0.40;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0; if (!(nA > 5)) return blk;
+  let xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA); if (bonds.length < 2) return blk;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const medOf = p => {
+    const d = bonds.map(([a,b]) => Math.hypot(p[a][0]-p[b][0], p[a][1]-p[b][1])).sort((x,y)=>x-y);
+    return d[(d.length/2)|0] || 1;
+  };
+  const gapOf = p => {
+    let g; try { g = _prpLabelGapInfo(P, p, medOf(p), adj, bonds); } catch(e){ g = null; }
+    return (g && isFinite(g.gap)) ? g : null;
+  };
+  const g0 = gapOf(xy);
+  if (!g0 || g0.gap >= FL) return blk;
+  const rings = [];
+  for (const t of [3,4,5,6,7,8]){ try { for (const r of _prpFindRings(adj, nA, t)) rings.push(r); } catch(e){} }
+  const rset = new Set();
+  for (const R of rings) for (let i = 0; i < R.length; i++){
+    const a = R[i], b = R[(i + 1) % R.length];
+    rset.add(a < b ? a + '-' + b : b + '-' + a);
+  }
+  /* 可拉伸的单键: 非环键。两侧各是一个整体, 拉长 = 把一侧沿键方向平移 delta。 */
+  const sticks = [];
+  for (const [u, v] of bonds){
+    if (rset.has(u < v ? u + '-' + v : v + '-' + u)) continue;
+    const sideOf = (from, thru) => {
+      const seen = new Set([from]), st = [from];
+      while (st.length){
+        const x = st.pop();
+        for (const y of adj[x]){ if (y === thru || seen.has(y)) continue; seen.add(y); st.push(y); }
+      }
+      return seen;
+    };
+    sticks.push({ u: u, v: v, A: sideOf(v, u), B: sideOf(u, v), L: Math.hypot(xy[v][0]-xy[u][0], xy[v][1]-xy[u][1]) });
+  }
+  if (!sticks.length) return blk;
+  const sym = i => ((P.atomLines[i] || '').trim().split(/\s+/)[3] || '');
+  /* 端基朝向守卫(与 render_gate::termGeom 同口径, 理想值 0): 拉长不该改变任何端基朝向,
+   *   但为了防"顺手把整个基团推歪"的数值意外, 仍逐次复核。 */
+  const termDev = pts => {
+    let m = 0;
+    for (let i = 0; i < nA; i++){
+      const nb = adj[i];
+      if (sym(i) === 'N'){
+        const os = nb.filter(v => sym(v) === 'O' && adj[v].length === 1);
+        const cs = nb.filter(v => sym(v) === 'C');
+        if (os.length !== 2 || cs.length !== 1) continue;
+        const u = [pts[os[0]][0]-pts[i][0], pts[os[0]][1]-pts[i][1]];
+        const v = [pts[os[1]][0]-pts[i][0], pts[os[1]][1]-pts[i][1]];
+        const lu = Math.hypot(u[0],u[1]), lv = Math.hypot(v[0],v[1]);
+        if (!(lu > 1e-6 && lv > 1e-6)) continue;
+        const bx = (u[0]/lu + v[0]/lv), by = (u[1]/lu + v[1]/lv);
+        if (!(Math.hypot(bx,by) > 1e-6)) continue;
+        const c = [pts[cs[0]][0]-pts[i][0], pts[cs[0]][1]-pts[i][1]];
+        let d = Math.abs(Math.atan2(by,bx) - Math.atan2(c[1],c[0])) * 180 / Math.PI;
+        d = ((d % 360) + 360) % 360; if (d > 180) d = 360 - d;
+        if (d > m) m = d;
+      } else if (sym(i) === 'C'){
+        const os = nb.filter(v => sym(v) === 'O' && adj[v].length === 1);
+        const cs = nb.filter(v => sym(v) !== 'O');
+        if (os.length !== 1 || cs.length !== 2) continue;
+        const u = [pts[cs[0]][0]-pts[i][0], pts[cs[0]][1]-pts[i][1]];
+        const v = [pts[cs[1]][0]-pts[i][0], pts[cs[1]][1]-pts[i][1]];
+        const lu = Math.hypot(u[0],u[1]), lv = Math.hypot(v[0],v[1]);
+        if (!(lu > 1e-6 && lv > 1e-6)) continue;
+        const bx = -(u[0]/lu + v[0]/lv), by = -(u[1]/lu + v[1]/lv);
+        if (!(Math.hypot(bx,by) > 1e-6)) continue;
+        const e = [pts[os[0]][0]-pts[i][0], pts[os[0]][1]-pts[i][1]];
+        let d = Math.abs(Math.atan2(by,bx) - Math.atan2(e[1],e[0])) * 180 / Math.PI;
+        d = ((d % 360) + 360) % 360; if (d > 180) d = 360 - d;
+        if (d > m) m = d;
+      }
+    }
+    return m;
+  };
+  const termDev0 = termDev(xy);
+  const cross0 = _prpCrossCount(xy, bonds);
+  const F = [1.08, 1.16, 1.26, 1.36, 1.45];
+  let acts = 0;
+  for (let round = 0; round < 3; round++){
+    const cur = gapOf(xy);
+    if (!cur || cur.gap >= FL) break;
+    let best = null;
+    for (const s of sticks){
+      const med = medOf(xy);
+      /* 两个方向各试: 推 A 侧或推 B 侧 */
+      for (const dir of [0, 1]){
+        /* dir=0: 推 v 那一侧, 方向 = v 减去 u(远离另一端) ⇒ u–v 变长;
+         * ★ 第一版写成 (u−v) 方向去推 v 侧, 等于把两侧往中间挤: 实测把 C=O 从 1.00 压到 0.78。 */
+        const side = dir ? s.B : s.A;
+        const stick = dir ? [s.v, s.u] : [s.u, s.v];
+        const ux = xy[stick[1]][0]-xy[stick[0]][0], uy = xy[stick[1]][1]-xy[stick[0]][1];
+        const L0 = Math.hypot(ux, uy); if (!(L0 > 1e-6)) continue;
+        for (const f of F){
+          const L = L0 * f;
+          if (L / med > 2.45) continue;
+          const dx = ux * (L/L0 - 1), dy = uy * (L/L0 - 1);
+          const q = xy.map(p => [p[0], p[1]]);
+          for (const a of side) q[a] = [xy[a][0] + dx, xy[a][1] + dy];
+          if (_prpMinNB(q, bonds, nA) < 0.40) continue;
+          if (_prpCrossCount(q, bonds) > cross0) continue;
+          if (termDev(q) > termDev0 + 2) continue;
+          const gq = gapOf(q);
+          if (!gq || !(gq.gap > cur.gap + 0.02)) continue;
+          if (!best || gq.gap > best.gap) best = { gap: gq.gap, q: q };
+          break;                            /* 该键该方向取最小的够用拉伸量 */
+        }
+        if (best && best.gap >= FL) break;
+      }
+      if (best && best.gap >= FL) break;
+    }
+    if (!best) break;
+    xy = best.q; acts++;
+  }
+  if (!acts) return blk;
+  if (globalThis.__PRP_DBG) console.log('[prp] labelGapRescue(拉长) acts', acts, g0.gap.toFixed(2), '->', gapOf(xy).gap.toFixed(2));
+  return _prpSetXY(blk, xy);
+}
+
+/* ★★ 非环 sp3 碳的取代基分布（2026-12-08 用户："角度都不对，你先应该拉长单键，拉长后还不行，
+ *   允许小部分重叠。不建议为了不遮挡而扭曲。"）
+ *   症状（CC-QvNtn8FxW 异丙基，实测最终坐标）: 两根甲基 60°、其中一根与主链键成 **180°**
+ *   —— 一条直线穿过碳。起因是方正段 D 的"60° 网格逐根独立吸附": 每根键各找最近的网格方向,
+ *   互不相干 ⇒ 两根甲基可以各自落到 60/180 这种非化学角度。
+ *   规则（ChemDraw 画法约定）: 以"伸向母核那根"为锚,
+ *     2 个端基 → 锚 ±120（异丙基的 Y）；3 个 → 锚 −120/+180/+120（叔丁基的"鸡爪", 直通那根合法）。
+ *   只做"绕该原子刚性旋转各取代基子树", 键长/环内角/端基朝向一律不变。
+ *   守卫与其它后处理同口径: 交叉不增、非键 ≥0.40、标签净空不破、不比原角度更差。 */
+function _prpSp3Spread(blk){
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0; if (!(nA > 5)) return blk;
+  let xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA); if (bonds.length < 2) return blk;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const order = new Map();
+  for (const L of P.bondLines){
+    const t = String(L).trim().split(/\s+/); const a = (+t[0]) - 1, b = (+t[1]) - 1, o = +t[2] || 1;
+    const k = a < b ? a + ',' + b : b + ',' + a;
+    if (!order.has(k) || order.get(k) < o) order.set(k, o);
+  }
+  const bo = (u, v) => order.get(u < v ? u + ',' + v : v + ',' + u) || 1;
+  const medOf = p => {
+    const d = bonds.map(([a,b]) => Math.hypot(p[a][0]-p[b][0], p[a][1]-p[b][1])).sort((x,y)=>x-y);
+    return d[(d.length/2)|0] || 1;
+  };
+  const rings = [];
+  for (const t of [3,4,5,6,7]){ try { for (const r of _prpFindRings(adj, nA, t)) rings.push(r); } catch(e){} }
+  if (!rings.length) return blk;
+  const inRing = new Set();
+  for (const R of rings) for (const v of R) inRing.add(v);
+  const angAt = (p, v, a, b) => {
+    const a1 = Math.atan2(p[a][1]-p[v][1], p[a][0]-p[v][0]);
+    const a2 = Math.atan2(p[b][1]-p[v][1], p[b][0]-p[v][0]);
+    let t = (a1 - a2) * 180 / Math.PI; t = ((t % 360) + 360) % 360;
+    return t > 180 ? 360 - t : t;
+  };
+  const sideOf = (from, thru) => {
+    const seen = new Set([from]), st = [from];
+    while (st.length){
+      const x = st.pop();
+      for (const y of adj[x]){ if (y === thru || seen.has(y)) continue; seen.add(y); st.push(y); }
+    }
+    return seen;
+  };
+  /* 惰性求值: 没有候选原子时一次 O(n²) 都不做(渲染要跑的分子成千上万, 别为了守门先付费) */
+  let _c0 = null, _g0 = null;
+  const cross0Of = () => (_c0 === null ? (_c0 = _prpCrossCount(xy, bonds)) : _c0);
+  const gap0Of = () => {
+    if (_g0 === null){ try { _g0 = _prpLabelGapInfo(P, xy, medOf(xy), adj, bonds).gap; } catch(e){ _g0 = 9; } }
+    return _g0;
+  };
+  const rotBy = (base, c, S, deg) => {
+    const th = deg * Math.PI/180, ca = Math.cos(th), sa = Math.sin(th);
+    const q = base.map(p => [p[0], p[1]]);
+    for (const a of S){
+      const ux = base[a][0]-base[c][0], uy = base[a][1]-base[c][1];
+      q[a] = [base[c][0] + ca*ux - sa*uy, base[c][1] + sa*ux + ca*uy];
+    }
+    return q;
+  };
+  const perm = arr => {
+    if (arr.length <= 1) return [arr.slice()];
+    const out = [];
+    for (let i = 0; i < arr.length; i++){
+      const rest = arr.slice(0, i).concat(arr.slice(i+1));
+      for (const p of perm(rest)) out.push([arr[i]].concat(p));
+    }
+    return out;
+  };
+  let acts = 0;
+  for (let c = 0; c < nA; c++){
+    if (inRing.has(c)) continue;
+    const nb = adj[c]; if (nb.length < 3 || nb.length > 4) continue;
+    if (!nb.every(w => bo(c, w) === 1)) continue;             /* 只治全单键的 sp3 碳 */
+    let mn = 999, mx = 0;
+    for (let x = 0; x < nb.length; x++) for (let y = x+1; y < nb.length; y++){
+      const t = angAt(xy, c, nb[x], nb[y]);
+      if (t < mn) mn = t; if (t > mx) mx = t;
+    }
+    if (mn >= 95 && mx <= 148) continue;                      /* 已合理(120 一族), 不动 */
+    if (globalThis.__PRP_DBG) console.log('[sp3] cand c='+(c+1)+' mn='+mn.toFixed(1)+' mx='+mx.toFixed(1)+' nb='+nb.length);
+    let anchor = nb[0], bestSz = -1;
+    for (const w of nb){ const sz = sideOf(w, c).size; if (sz > bestSz){ bestSz = sz; anchor = w; } }
+    const others = nb.filter(w => w !== anchor);
+    if (others.length > 3) continue;
+    const a0 = Math.atan2(xy[anchor][1]-xy[c][1], xy[anchor][0]-xy[c][0]) * 180/Math.PI;
+    const offs = (others.length === 1) ? [120]
+               : (others.length === 2) ? [-120, 120] : [-120, 180, 120];
+    const rel = others.map(w => {
+      let r = Math.atan2(xy[w][1]-xy[c][1], xy[w][0]-xy[c][0]) * 180/Math.PI - a0;
+      return ((r % 360) + 540) % 360 - 180;
+    });
+    /* 映射取"转动总量最小"的那个排列(保住手性观感) */
+    let bestP = null, bestCost = 1e9;
+    for (const pm of perm(offs.slice())){
+      let cost = 0;
+      for (let i = 0; i < rel.length; i++){
+        let d = pm[i] - rel[i];
+        d = ((d % 360) + 540) % 360 - 180;
+        cost += Math.abs(d);
+      }
+      if (cost < bestCost){ bestCost = cost; bestP = pm; }
+    }
+    if (!bestP || bestCost < 0.8) continue;                   /* 已经在位 */
+    /* 期望的成对角度(含锚 0°): 5 元与 4 元通吃, 直接由 offs 生成 */
+    const expAng = [];
+    {
+      const dirs = [0].concat(bestP);
+      for (let x = 0; x < dirs.length; x++) for (let y = x+1; y < dirs.length; y++){
+        let t = Math.abs(dirs[x] - dirs[y]) % 360; if (t > 180) t = 360 - t;
+        expAng.push(t);
+      }
+    }
+    let pick = null;
+    /* ★ 摆不正就拉长(用户 2026-12-08 死规则): "转不动得拉长键以使拥挤基团能舒展"。
+     *   这里拉长的是 **c→锚** 那根键(= 把整个取代基沿锚键推离母核), 刚性平移不改任何角度,
+     *   只是腾出扇形的位置; 从 1.00 倍开始逐档试, 首个通过即停, 不多拉一分。 */
+    const medX = medOf(xy);
+    const axv = [xy[c][0]-xy[anchor][0], xy[c][1]-xy[anchor][1]];
+    const L0 = Math.hypot(axv[0], axv[1]) || 1;
+    const grpS = sideOf(c, anchor);
+    for (const F of [1.00, 1.08, 1.16, 1.26, 1.36, 1.45]){
+      if (F > 1.0 && L0*F/medX > 2.45) break;
+      const sh = (F - 1.0) * L0;
+      const base = (F === 1.0) ? xy
+        : xy.map((p, i) => grpS.has(i) ? [p[0] + axv[0]/L0*sh, p[1] + axv[1]/L0*sh] : [p[0], p[1]]);
+      let bestF = null;
+      for (const pm of perm(offs.slice())){
+        let q = base, cost = 0;
+        for (let i = 0; i < others.length; i++){
+          let d = pm[i] - rel[i];
+          d = ((d % 360) + 540) % 360 - 180;
+          cost += Math.abs(d);
+          if (Math.abs(d) < 0.4) continue;
+          q = rotBy(q, c, sideOf(others[i], c), d);
+        }
+        if (_prpCrossCount(q, bonds) > cross0Of()){ if (globalThis.__PRP_DBG) console.log('[sp3] 弃 cross '+_prpCrossCount(q,bonds)); continue; }
+        if (_prpMinNB(q, bonds, nA) < 0.40){ if (globalThis.__PRP_DBG) console.log('[sp3] 弃 nb '+_prpMinNB(q,bonds,nA).toFixed(2)); continue; }
+        let gq = 9; try { gq = _prpLabelGapInfo(P, q, medOf(q), adj, bonds).gap; } catch(e){ gq = 9; }
+        if (gq < Math.min(gap0Of(), 0.42) - 0.02) continue;
+        /* 逐对核对: 实际成对角度必须与期望表一一对上(容差 12°) */
+        const act = [];
+        for (let x = 0; x < nb.length; x++) for (let y = x+1; y < nb.length; y++) act.push(angAt(q, c, nb[x], nb[y]));
+        act.sort((p1,p2) => p1-p2);
+        const ex = expAng.slice().sort((p1,p2) => p1-p2);
+        if (act.length !== ex.length) continue;
+        let bad = false;
+        for (let i = 0; i < act.length; i++) if (Math.abs(act[i] - ex[i]) > 12){ bad = true; break; }
+        if (bad) continue;
+        if (!bestF || cost < bestF.cost) bestF = { q: q, cost: cost, g: gq, f: F };
+      }
+      if (bestF){ pick = bestF; break; }          /* 最短够用的拉长量 */
+    }
+    if (!pick){
+      if (globalThis.__PRP_DBG) console.log('[sp3] no pick c='+(c+1)+' mn='+mn.toFixed(1)+' mx='+mx.toFixed(1)+' others='+others.length+' cross0='+cross0Of()+' nb0='+_prpMinNB(xy,bonds,nA).toFixed(2)+' gap0='+gap0Of().toFixed(2));
+      continue;
+    }
+    xy = pick.q; acts++;
+    if (globalThis.__PRP_DBG) console.log('[prp] sp3Spread '+(c+1)+' 锚'+(anchor+1)+' 目标'+bestP.join('/')+' gap '+gap0Of().toFixed(2)+'->'+pick.g.toFixed(2));
+  }
+  if (!acts) return blk;
+  return _prpSetXY(blk, xy);
+}
+
 /* ★★ 环外键归位到外角平分线（2026-12-08 用户："最右上那个萘环键角不对"）
  *   实测（CC-s1Zu4zpcU，喹啉-吡啶那根连接键）:
  *     改动前 萘侧 C 内角 38.2°/158.2°、吡啶侧 98.2°/141.8° —— **两端都歪**。
@@ -3578,20 +3877,42 @@ function _prpBisectorSnap(blk, minDev){
     if (!(Math.hypot(bx, by) > 1e-6)) return null;
     return Math.atan2(by, bx);
   };
+  /* 单点偏差量具(与下面候选同一口径), 用来做"这次搬动有没有在别处造出新歪键"的守卫。
+   * ★ 必须逐次复检: 搬 A 处的键要绕挂接原子转整个取代基, 会把同一个取代基里**别处**
+   *   本来正好的环外键带歪 —— 实测 `CC-g0ToGel2y` 就因此从 0° 变 15°。 */
+  const devAt = (pts, i) => {
+    const rn = ringNbOf(i);
+    if (rn.length !== 2) return null;
+    const ext = adj[i].filter(v => !rn.includes(v));
+    if (ext.length !== 1) return null;
+    const lu = Math.hypot(pts[rn[0]][0]-pts[i][0], pts[rn[0]][1]-pts[i][1]);
+    const lv = Math.hypot(pts[rn[1]][0]-pts[i][0], pts[rn[1]][1]-pts[i][1]);
+    if (!(lu > 1e-6 && lv > 1e-6)) return null;
+    const bx = -((pts[rn[0]][0]-pts[i][0])/lu + (pts[rn[1]][0]-pts[i][0])/lv);
+    const by = -((pts[rn[0]][1]-pts[i][1])/lu + (pts[rn[1]][1]-pts[i][1])/lv);
+    if (!(Math.hypot(bx, by) > 1e-6)) return null;
+    let d = Math.abs(Math.atan2(by, bx) - Math.atan2(pts[ext[0]][1]-pts[i][1], pts[ext[0]][0]-pts[i][0])) * 180 / Math.PI;
+    d = ((d % 360) + 360) % 360; if (d > 180) d = 360 - d;
+    return d;
+  };
+  const devMax = pts => {
+    let m = 0;
+    for (let i = 0; i < nA; i++){ const d = devAt(pts, i); if (d !== null && d > m) m = d; }
+    return m;
+  };
   const cand = [];
   for (let i = 0; i < nA; i++){
     const rn = ringNbOf(i);
     if (rn.length !== 2) continue;
     const ext = adj[i].filter(v => !rn.includes(v));
     if (ext.length !== 1) continue;
-    const tg = bisOut(i); if (tg === null) continue;
     const j = ext[0];
-    let dev = Math.abs(tg - Math.atan2(cur[j][1]-cur[i][1], cur[j][0]-cur[i][0])) * 180 / Math.PI;
-    dev = ((dev % 360) + 360) % 360; if (dev > 180) dev = 360 - dev;
-    if (dev < TH) continue;
+    const dev = devAt(cur, i);
+    if (dev === null || dev < TH) continue;
     cand.push({ i: i, j: j, dev: dev });
   }
   if (!cand.length) return blk;
+  const devMax0 = devMax(cur);
   cand.sort((a, b) => b.dev - a.dev);
   const cross0 = _prpCrossCount(cur, bl);
   const STEPS = [1.0, 1.08, 1.16, 1.26, 1.36, 1.45];
@@ -3615,6 +3936,7 @@ function _prpBisectorSnap(blk, minDev){
     /* ① 绕挂接原子 j 自转, 让它自己的朝外平分线指向 j→i —— 两端才能同时 120/120。 */
     let base = cur;
     const rnj = ringNbOf(c.j);
+    let phis = [0];
     if (rnj.length === 2 && !rnj.includes(c.i)){
       const bj = bisOut(c.j);
       if (bj !== null){
@@ -3625,15 +3947,29 @@ function _prpBisectorSnap(blk, minDev){
         const deg = phi * 180 / Math.PI;
         const near = Math.round(deg / 60) * 60;
         if (Math.abs(deg - near) < 3) phi = near * Math.PI / 180;
-        if (Math.abs(phi) > 1e-4){
-          const pts = base.map(p => p.slice());
-          const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-          const rp = rot(pts, cur[c.j][0], cur[c.j][1], phi);
-          /* 只替换分支里的原子 */
-          const nb = pts.map(p => p.slice());
-          for (const a of seen) nb[a] = rp[a];
-          base = nb;
+        /* ★ 一个 60° 整数倍的转法被别的取代基挡住时, 换**另一个 60° 整数倍**再试:
+         *   六边形转 60° 环边方向不变(斜 60 度保得住), 但环上的取代基整体换了位置,
+         *   常常正好腾开。实测 CC-ZZPmhpouK 的吡啶–苯基连键两端各偏 30/25°, 单一转法
+         *   全被邻位 COOH 顶死(bisSnap skip), 换 +60 就过。 */
+        const base0 = phi * 180 / Math.PI;
+        phis = [0];
+        for (const off of [0, 60, -60, 120, -120]){
+          const d = base0 + off;
+          if (!isFinite(d)) continue;
+          phis.push(d * Math.PI / 180);
         }
+      }
+    }
+    let baseSet = [cur];
+    if (phis.length > 1){
+      baseSet = [];
+      for (const ph of phis){
+        if (Math.abs(ph) < 1e-4){ baseSet.push(cur); continue; }
+        const pts = cur.map(p => p.slice());
+        const rp = rot(pts, cur[c.j][0], cur[c.j][1], ph);
+        const nb = pts.map(p => p.slice());
+        for (const a of seen) nb[a] = rp[a];
+        baseSet.push(nb);
       }
     }
     /* ② 沿射线平移, 让键落在 i 的平分线上。
@@ -3645,7 +3981,11 @@ function _prpBisectorSnap(blk, minDev){
      *   会因此多出 15 处交叉, 那批卡的偏角都不大, 属于"白换"。 */
     const lims = (c.dev >= 20) ? [cross0, cross0 + 1] : [cross0];
     let pickTry = null;
-    for (const lim of lims)
+    let got = false;
+    for (const base of baseSet){
+    if (got) break;
+    for (const lim of lims){
+    if (got) break;
     for (const k of STEPS){
       const L = L0 * k;
       /* 闸门红线是 2.60×中位键长, 这里自留 2.45 的余量(与 _prpShortenLongChains 同口径):
@@ -3665,9 +4005,12 @@ function _prpBisectorSnap(blk, minDev){
       if (_prpCrossCount(nx, bl) > lim) continue;
       let info; try { info = _prpLabelGapInfo(P, nx, med, adj, bl); } catch(err){ info = null; }
       if (info && !(info.gap >= 0.42)) continue;
+      if (devMax(nx) > devMax0 + 0.5) continue;   /* 别在别处造出更歪的键 */
       const sc = Math.min(nb, info ? info.gap : 9);
       if (!pickTry || sc > pickTry.sc + 1e-9) pickTry = { nx: nx, sc: sc };
-      if (sc >= 0.48) break;            /* 已经够舒展, 不再继续拉长 */
+      if (sc >= 0.48){ got = true; break; }       /* 已经够舒展, 不再继续拉长/换转法 */
+    }
+    }
     }
     if (pickTry){ cur = pickTry.nx; changed++; }
     else if (globalThis.__PRP_DBG) console.log('[prp] bisSnap skip', c.i + 1, c.dev.toFixed(1));
@@ -4214,6 +4557,18 @@ function _prpShortenLongChains(blk, cap){
     }
     return m;
   };
+  /* 0.60×中位内的非键原子对数量 —— "看着挤"的量化代理。收短只许不让它变大。 */
+  const crowdOf = q => {
+    const m = medOf(q); if (!(m > 0.2)) return 1e9;
+    const bonded = new Set();
+    for (const [a,b] of bonds) bonded.add(a < b ? a+'-'+b : b+'-'+a);
+    let n = 0;
+    for (let i = 0; i < nA; i++) for (let j = i+1; j < nA; j++){
+      if (bonded.has(i+'-'+j)) continue;
+      if (Math.hypot(q[i][0]-q[j][0], q[i][1]-q[j][1]) / m < 0.60) n++;
+    }
+    return n;
+  };
   const sideOf = (from, avoid) => {
     const S = new Set([from]), st = [from];
     while (st.length){
@@ -4222,11 +4577,28 @@ function _prpShortenLongChains(blk, cap){
     }
     return S;
   };
+  /* ★★ 2026-12-08 第二版(用户第二次截图裁定): 原先只有 >2.45 的键才动, 下限也卡在 1.65,
+   *   于是 1.65× 这一档成了"看得出的长键"——用户圈了 2,6-二硝基苯基那族的
+   *   C(母核)–C(吲哚) 与 N(吲哚)–CH2, 说"画框的键太长了, 不行"。
+   *   1.65× 中位意味着比邻键长 65%(C–C 1.55 Å 画成 2.5 Å), 化学上就不成立。
+   *   改法两条:
+   *     ① 触发线从 2.45 降到 **1.30** —— 比邻键长三成才值得动;
+   *     ② 阶梯从 **1.00** 起(而不是 1.65), 收得动就一直收到位, 收不动再一档档放长。
+   *   为什么之前不敢往 1.15 以下: 三条系链同时收到 1.15 整图塌陷。那次塌陷的真正原因是
+   *   **只看交叉/非键/键长, 没看标签净空** —— 原子没撞但字压字。现在每采纳一个候选就复算
+   *   `_prpLabelGapInfo`, 净空 <0.42 直接弃, 塌陷会被这一条挡住。
+   *   ★ 收不动的键不再 `break` 整段(那会让一根死键拖住全分子), 记进 skip 换下一根。 */
+  const TRIG = 1.30;
+  const FLOOR = +(globalThis.__PRP_SHORTEN_FLOOR || 1.15);   // 临时可调, 定稿后写死
+  const LADDER = [FLOOR, 1.25, 1.35, 1.45, 1.55, 1.70, 1.85, 2.05, 2.25, CAP].filter(v => v >= FLOOR);
+  const skip = new Set();
+  const crowd0 = crowdOf(xy);
   let acted = 0;
-  for (let pass = 0; pass < 4; pass++){
+  for (let pass = 0; pass < 8; pass++){
     const med = medOf(xy);
-    let wi = -1, wR = CAP;
+    let wi = -1, wR = TRIG;
     for (let i = 0; i < bonds.length; i++){
+      if (skip.has(i)) continue;
       const [a,b] = bonds[i];
       if (ordOf(a,b) !== 1) continue;
       if (ringBond.has(Math.min(a,b)+'-'+Math.max(a,b))) continue;
@@ -4238,21 +4610,14 @@ function _prpShortenLongChains(blk, cap){
     let S = sideOf(eb, ea), pa = ea, pb = eb;
     const S2 = sideOf(ea, eb);
     if (S2.size < S.size){ S = S2; pa = eb; pb = ea; }
-    if (S.size >= nA - 1) break;                        // 整分子, 无从下手
+    if (S.size >= nA - 1){ if (globalThis.__PRP_DBG) console.log('[prp] shorten skip-whole', (ea+1)+'-'+(eb+1)); skip.add(wi); continue; }     // 整分子, 无从下手
     const px = xy[pa][0], py = xy[pa][1];
     let ux = xy[pb][0]-px, uy = xy[pb][1]-py;
     const ul = Math.hypot(ux, uy);
-    if (!(ul > 1e-6)) break;
+    if (!(ul > 1e-6)){ skip.add(wi); continue; }
     ux /= ul; uy /= ul;
-    /* ★ 从"最短"往"最长"逐档试, 不是一步收到 cap:
-     *   一步收到 cap 只能得到 cap 那个长度 —— 实测 2.45 在卡片上仍然明显长于邻键
-     *   (用户 2026-12-08 直接指出"右边的键太长了没对")。系链能收到多短是由位阻决定的,
-     *   这里按 1.65/1.85/2.05/2.25/cap 升序试, 取第一个不交叉、不贴原子、净空不劣化的。
-     *   ★ 下限取 1.65(= 闸门的长键 WARN 线)而不是更短: 试过 1.15 一档, 三条系链同时收到
-     *     1.15 后整图塌陷(邻位硝基互叠、母核与苯环挤在一起) —— 单键距离够, 但**排版空间**
-     *     不够。键长只是手段, 视觉上"与邻键接近"就够, 不必追到理想值。 */
     let best = null, bestR = 0;
-    for (const tr of [1.65, 1.85, 2.05, 2.25, CAP]){
+    for (const tr of LADDER){
       if (tr >= wR) break;                              // 不比现状短就没有意义
       const tgt = tr * med;
       let found = null;
@@ -4271,11 +4636,17 @@ function _prpShortenLongChains(blk, cap){
         const sh = tgt - dl;
         const nx = dx/dl, ny = dy/dl;
         for (const a2 of S) q[a2] = [q[a2][0] + nx*sh, q[a2][1] + ny*sh];
-        if (evalQ(q) !== null){ found = q; break; }
+        if (evalQ(q) === null) continue;
+        /* ★ 拥挤对计数不得增加(阈值 0.60×中位键长)。
+         *   这里不能用 _prpLabelGapInfo 的绝对值: 多硝基/多羰基分子的基线本身就常是 0.01
+         *   (某个 O 离别的键线极近), 拿 0.42 当门槛等于把所有候选一票否决(实测 11-10 全档被拒)。
+         *   改成"只许不变坏": 数有多少对非键原子挤在 0.60 以内, 超过基线就弃。 */
+        if (crowdOf(q) > crowd0) continue;
+        found = q; break;
       }
       if (found){ best = found; bestR = tr; break; }
     }
-    if (!best) break;
+    if (!best){ if (globalThis.__PRP_DBG) console.log('[prp] shorten fail', (pa+1)+'-'+(pb+1), wR.toFixed(2), 'S'+S.size); skip.add(wi); continue; }   // 这根收不动, 换下一根
     xy = best; acted++;
     if (globalThis.__PRP_DBG) console.log('[prp] shortenChain', (pa+1)+'-'+(pb+1),
       wR.toFixed(2) + '→' + bestR.toFixed(2), 'S' + S.size);
@@ -5646,11 +6017,40 @@ function molToSVG(smiles, _w, _h){
       _prpDbgCross(blk, 'snapC');
       /* 最后一道: 非键间距兜底(把对方所在悬挂基团微转 0.5~3°, 只求最近非键距离达标) */
       if (blk){ try { blk = _prpMinNBRescue(blk, 0.41); } catch(e){} }
+      /* 标签压线兜底(2026-12-08): 带字母原子 ↔ 非键合键段的垂距, `_prpMinNBRescue` 管不到。 */
+      if (blk){ try { blk = _prpLabelGapRescue(blk, 0.40); } catch(e){} }
       _prpDbgCross(blk, 'minNB');
+      /* ★ sp3 取代基分布修正(2026-12-08): 网格吸附会把异丙基两根甲基摆成 60/180(一条直线穿过碳)。
+       *   必须排在"标签压线拉长"之后 —— 异丙基常被邻位 O 顶着, 原地转过去会撞(nb 0.21),
+       *   先把那根键拉长腾出位置, 才轮得到把角度摆正。 */
+      if (blk){ try { blk = _prpSp3Spread(blk); } catch(e){ if (globalThis.__PRP_DBG) console.log('[prp] sp3Spread failed', e.message); } }
+      _prpDbgCross(blk, 'sp3');
       /* ★ 环外键归位到外角平分线(2026-12-08 用户:"最右上那个萘环键角不对")。
        *   纯平移取代基(不转它, 保住斜 60 度), 拥挤时拉长连接键疏散 —— 用户定则。
        *   放在旋正之前: 旋正是刚体, 先后不改角度; 但平移改 bbox, 先平移再旋正才对得上最终几何。 */
       if (blk){ try { blk = _prpBisectorSnap(blk, 6); } catch(e){} }
+      /* ★ 端基补跑(2026-12-08): `_prpSnapCarbonyls` 首跑时若"归位会撞"就跳过, 而它后面
+       *   还要拉长系链(=腾位置) —— 实测 CC-LS9z7HLjA 的酯羰基首跑会撞、终态不撞,
+       *   61° 白偏就这么一路留到了闸门。这里在全部几何修复之后再补跑一次, 只在标签净空
+       *   不跌破 min(原值, 0.42)−0.02 时采纳。 */
+      if (blk){
+        try {
+          const b2 = _prpSnapCarbonyls(blk);
+          if (b2 && b2 !== blk){
+            const gp = x => {
+              const P2 = _prpParseV2000(x), n2 = P2.nAtoms|0, q2 = _prpXYOf(P2);
+              const l2 = _prpBondsOf(P2.bondLines, n2); if (!l2.length) return 9;
+              const d2 = l2.map(([a,b]) => Math.hypot(q2[a][0]-q2[b][0], q2[a][1]-q2[b][1])).sort((p,q) => p-q);
+              const m2 = d2[(d2.length/2)|0] || 1;
+              return _prpLabelGapInfo(P2, q2, m2, _prpBuildAdj(P2.bondLines, n2), l2, 0.41).gap;
+            };
+            let g0 = 9, g1 = 9;
+            try { g0 = gp(blk); } catch(e){}
+            try { g1 = gp(b2); } catch(e){}
+            if (!(g1 < Math.min(g0, 0.42) - 0.02)) blk = b2;
+          }
+        } catch(e){}
+      }
       /* 母核朝向刚性旋正(2026-12-07h): 纯旋转, 不改任何键长/键角/交叉/净空 ⇒ 必须放在所有
        *   几何修复之后, 否则前面的"按角度打分"的修复会被它转成另一套基准。 */
       if (blk){ try { blk = _prpOrientCore(blk, W, H); } catch(e){} }
