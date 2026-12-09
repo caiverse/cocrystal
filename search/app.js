@@ -3507,6 +3507,109 @@ function _prpSnapCarbonyls(blk){
   if (globalThis.__PRP_DBG) console.log('[prp] snapCarbonyls moved', moved);
   return _prpSetXY(blk, q);
 }
+/* ★ 超长联芳键收短(2026-12-09, 用户: "芳环立在长杆上")
+ *   病灶: 大芳基(邻位双取代苯等)挂不下时, 前面各段按档外推 + 净空兜底会把连接键一路推到
+ *   2.0~2.44×(片548 抽 600 条 6 条 >2.0×, 最差 CC-Uvv6maDgb 2.44×), 图上就是"芳环立在长杆上"。
+ *   ★ 手段只有**沿键轴纯平移**: 不改任何键长/键角/环内角, 只把这根键缩短。
+ *   ★ 镜像换边(绕键轴镜射, 六边形仍精确 120/120)已实现过并实测否决: 本片最需要它的
+ *     CC-Uvv6maDgb 镜射后原子-键线净空 0.513→0.392, 直接压线 —— 守卫必拦, 等于不生效,
+ *     留着只会给别的库带来"环被翻到另一边"的外观突变风险, 故只保留纯平移。
+ *   守卫全部与闸门同口径且只许"不比现状差": 交叉不增、非键 ≥min(现状,0.40)、
+ *   原子-键线 ≥min(现状,0.45)、标签净空 ≥min(现状,0.40); 且必须比现状短 0.15× 以上才采纳。
+ *   实测(片548 600 抽样): >2.0× 6→3 条, >1.65× 38→35 条, 逐条对比 0 条变长、
+ *   闸门 WARN 84→81、回归集 1237 条 WARN 69→66、不合格均 0。 */
+function _prpShrinkBiaryl(blk){
+  if (!blk) return blk;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0; if (!(nA > 5)) return blk;
+  const xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA); if (!bonds.length) return blk;
+  const adj = _prpBuildAdj(P.bondLines, nA);
+  const ds0 = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const srt = [...ds0].sort((p,q) => p-q);
+  const med = srt[(srt.length/2)|0] || 1;
+  const cand = bonds.map(([a,b], k) => ({ a, b, k, r: ds0[k]/med }))
+                    .filter(o => o.r > 1.90).sort((x,y) => y.r - x.r).slice(0, 3);
+  if (!cand.length) return blk;
+
+  /* i 是否在 t 元环上: 去掉 i 后, 两个不同邻居间存在长度 t-2 的路径 */
+  const inRingN = (i, t) => {
+    const nbs = adj[i] || [];
+    for (let x = 0; x < nbs.length; x++) for (let y = x+1; y < nbs.length; y++){
+      const s = nbs[x], g = nbs[y];
+      const seen = new Set([i, s]); const st = [[s, 0]];
+      while (st.length){
+        const [v, d] = st.pop();
+        if (d === t-2){ if (v === g) return true; continue; }
+        for (const w of adj[v]){ if (seen.has(w)) continue; seen.add(w); st.push([w, d+1]); }
+      }
+    }
+    return false;
+  };
+  const reach = (from, avoid) => {
+    const S = new Set([from]); const st = [from];
+    while (st.length){ const v = st.pop();
+      for (const w of adj[v]){ if (w === avoid || S.has(w)) continue; S.add(w); st.push(w); } }
+    return S;
+  };
+  const measure = q => {
+    let cross = 0; try { cross = _prpCrossCount(q, bonds); } catch(e){ cross = 0; }
+    let nb = 9, ab = 9;
+    for (let i = 0; i < nA; i++) for (let j = i+1; j < nA; j++){
+      if (adj[i].indexOf(j) >= 0) continue;
+      const d = Math.hypot(q[i][0]-q[j][0], q[i][1]-q[j][1]) / med;
+      if (d < nb) nb = d;
+    }
+    for (let i = 0; i < nA; i++) for (const [a,b] of bonds){
+      if (i === a || i === b || adj[i].indexOf(a) >= 0 || adj[i].indexOf(b) >= 0) continue;
+      const d = _prpPtSegDist(q[i], q[a], q[b]) / med;
+      if (d < ab) ab = d;
+    }
+    let gap = 9; try { gap = _prpLabelGapInfo(P, q, med, adj, bonds).gap; } catch(e){ gap = 9; }
+    return { cross, nb, ab, gap };
+  };
+
+  let cur = xy.map(p => [p[0], p[1]]);
+  let moved = 0;
+  for (const C of cand){
+    const A = C.a, B = C.b;
+    const rNow = Math.hypot(cur[A][0]-cur[B][0], cur[A][1]-cur[B][1]) / med;
+    if (rNow <= 1.90) continue;
+    /* 取代基侧 = 连在六元环上的一侧; 只对芳环做, 免得把普通链也拽进来 */
+    for (const [anchor, ipso] of [[A, B], [B, A]]){
+      if (!inRingN(ipso, 6)) continue;
+      const side = reach(ipso, anchor);
+      if (!side || side.size > 90) continue;
+      const ax = cur[anchor][0]-cur[ipso][0], ay = cur[anchor][1]-cur[ipso][1];
+      const al = Math.hypot(ax, ay) || 1;
+      const ux = ax/al, uy = ay/al;
+      const base = cur.map(p => [p[0], p[1]]);
+      const b0 = measure(base);
+      let bestQ = null, bestR = rNow, bestS = -(Math.min(b0.ab, 1.6) + Math.min(b0.gap, 1.2));
+      for (let k = 0; k <= 12; k++){
+        const L = (al - k*0.10*med) / med;
+        if (L < 1.25) break;
+        const q = base.map(p => [p[0], p[1]]);
+        if (k > 0) for (const w of side) q[w] = [base[w][0] + ux*k*0.10*med, base[w][1] + uy*k*0.10*med];
+        const m = measure(q);
+        if (m.cross > b0.cross) break;
+        if (m.nb   < Math.min(b0.nb, 0.40) - 0.01) break;
+        if (m.ab   < Math.min(b0.ab, 0.45) - 0.01) break;
+        if (m.gap  < Math.min(b0.gap, 0.40) - 0.01) break;
+        const s = -(Math.min(m.ab, 1.6) + Math.min(m.gap, 1.2));
+        if (L < bestR - 1e-9){ bestR = L; bestQ = q; bestS = s; }
+        else if (Math.abs(L - bestR) < 1e-9 && s < bestS - 1e-9){ bestQ = q; bestS = s; }
+      }
+      if (bestQ && bestR < rNow - 0.15){
+        cur = bestQ; moved++;
+        if (globalThis.__PRP_DBG) console.log('[prp] 联芳收短 ' + (A+1) + '-' + (B+1) + ' ' + rNow.toFixed(2) + '→' + bestR.toFixed(2));
+        break;
+      }
+    }
+  }
+  if (!moved) return blk;
+  try { return _prpSetXY(blk, cur); } catch(e){ return blk; }
+}
 /* ★ 羰基碳"三键展开"修复(2026-12-08 修 CC-9bIMwW4kw/CC-9XC905WeO):
  *   外键归位曾把羰基碳的两根 C 键推成 180° 共线, 此时外角平分线退化(两单位向量和≈0),
  *   _prpSnapCarbonyls 的 `bl>0.35` 守卫直接跳过, O 只能歪在 150° ⇒ 闸门"羰基白偏150"。
@@ -6575,6 +6678,8 @@ function molToSVG(smiles, _w, _h){
        *   由这里补回; 反过来(先补净空再收口)则那族角度对了仍不合格。 */
       if (blk){ try { blk = _prpLabelGapRescue(blk, 0.40); } catch(e){} }
       _prpDbgCross(blk, 'crossEscape');
+      /* ★ 超长联芳键收短: 必须在净空兜底之后(兜底会把系链键推长), 且在刚性旋正之前 */
+      if (blk){ try { blk = _prpShrinkBiaryl(blk); } catch(e){ if (globalThis.__PRP_DBG) console.log('[prp] shrinkBiaryl failed', e.message); } }
       /* ★ 标签净空最后再兜一次(2026-12-08): `_prpLabelGapRescue` 原来排在 bisSnap **之前**,
        *   而 bisSnap 的 tier2 允许 net 空降到 0.32(tier1 是 0.42) —— 它采纳完可能留下
        *   gap 0.35 的卡, 后面没人再管, 闸门按 0.40 直接判死(实测 CF3+硝基那一族 4 条)。
