@@ -6419,6 +6419,51 @@ function _prpSquareRings(blk){
     }
   }
 
+  /* ★ 稠合体系末端六元环相位归位(2026-12-09, 用户圈 CC-Wa7QaFUb6/CC-hIQ51AXIw)
+   *   与五元环稠合的苯环(苯并噻唑/苯并咪唑/吲哚的苯环部分)不进环图 BFS 的 order,
+   *   B 段自转跳不过它, 相位停在 0°/10° —— 图上就是"这块没斜 60°"(片464 抽 600 条 27 例)。
+   *   修法: 把**整棵稠合体系**绕它对外唯一连键的父端公转, 使六元环相位落到 TARGET=30°。
+   *   整体刚性公转不改稠合结内部任何键长/键角/环内角; 始终用 evalPts 守卫硬指标。 */
+  {
+    const phOf = R => phaseOf(pts, rings[R].ring);
+    for (const F of fusePairs){
+      if (rings[F.i].size !== 5 && rings[F.j].size !== 5) continue;
+      const r6 = rings[F.i].size === 6 ? F.i : (rings[F.j].size === 6 ? F.j : -1);
+      if (r6 < 0) continue;
+      const basePh = phOf(r6);
+      if (Math.abs(wrap30(TARGET - basePh)) <= 1.5) continue;
+      const inSys = new Set([...rings[F.i].ring, ...rings[F.j].ring]);
+      /* 稠合体系对外连键: 恰有一端在体系内 */
+      const links = linkPairs.filter(L => inSys.has(L.a) !== inSys.has(L.b));
+      if (links.length !== 1) continue;
+      const L = links[0];
+      const pAtom = inSys.has(L.a) ? L.b : L.a;
+      const ipso  = inSys.has(L.a) ? L.a : L.b;
+      const S = reachSet(ipso, pAtom);
+      if (S.size > 90) continue;
+      const px = pts[pAtom][0], py = pts[pAtom][1];
+      const k0 = evalPts(pts);
+      let bestQ = null, bestPh = Math.abs(wrap30(TARGET - basePh));
+      for (let k = -2; k <= 2; k++){
+        const d = wrap30(TARGET - basePh) + k*60;
+        const c = Math.cos(d*Math.PI/180), sn = Math.sin(d*Math.PI/180);
+        const q = pts.map(p => [p[0], p[1]]);
+        for (const w of S){
+          const ox = pts[w][0]-px, oy = pts[w][1]-py;
+          q[w] = [px + c*ox - sn*oy, py + sn*ox + c*oy];
+        }
+        const kk = evalPts(q);
+        if (kk[0] > k0[0] || (kk[1] && !k0[1]) || (kk[2] && !k0[2]) || (kk[3] && !k0[3])) continue;
+        const dev = Math.abs(wrap30(TARGET - phaseOf(q, rings[r6].ring)));
+        if (dev < bestPh - 1e-9){ bestPh = dev; bestQ = q; }
+      }
+      if (bestQ && bestPh < 5){
+        pts = bestQ; changed = true;
+        if (globalThis.__PRP_DBG) console.log('[sq] 稠合相位 ' + basePh.toFixed(1) + '→' + phaseOf(pts, rings[r6].ring).toFixed(1));
+      }
+    }
+  }
+
   /* ★ 收口/收短会把链上杂原子又推离 120°(它们按净空外推, 不看角度) —— 这里在
    *   所有"位移类"段之后补跑一次, 只做角度归位、且仍受 evalPts 硬软指标约束。 */
   if (_fixChain120){ try { _fixChain120(); } catch(e){ if (globalThis.__PRP_DBG) console.log('[sq] 链角补跑失败', e.message); } }
@@ -7392,7 +7437,7 @@ function cardHTML(r, idx){
       }).join('') + '</div>';
     }
   }
-  const src = `<div class="kv"><span class="k">来源</span><span>${escapeHTML(r.r)}</span></div>`;
+  /* 2026-12-09: 卡片不再显示"来源"行(用户要求), 数据 r.r 仍保留供"来源库"检索用 */
   const quoted = (globalThis.QuoteStore && r.code && QuoteStore.has(r.code));
   const qbtn = r.code
     ? `<button class="qadd${quoted ? ' added' : ''}" data-qidx="${qi}" type="button"${quoted ? ' disabled' : ''}>${quoted ? '✓ 已在清单' : '＋ 加入询价清单'}</button>`
@@ -7408,7 +7453,6 @@ function cardHTML(r, idx){
     ${reagents}
     ${ccdc}
     ${extra}
-    ${src}
     ${qbtn}
   </div>`;
 }
