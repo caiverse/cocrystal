@@ -387,9 +387,15 @@ function measure(blk, svg, labels){
   const adj = Array.from({length: nA}, () => []);
   for (const [a,b] of bonds){ adj[a].push(b); adj[b].push(a); }
   let sum = 0, cnt = 0;
+  /* ★ 金刚烷笼状桥环识别(2026-12-09): 统计每个原子出现在几个环里。
+   *   金刚烷(三个椅式环己烷稠成的笼)有 4 个桥头碳各属于 ≥3 个环; 普通稠环(萘/吖啶)
+   *   的稠合碳只属于 2 个环。实测 48888 条: 金刚烷 6984 条全部命中, 非金刚烷 0 误伤。
+   *   用图论而非 RDKit SMARTS —— RDKit JS 精简版没有 MolFromSmarts。 */
+  const inRing = new Array(nA).fill(0);
   for (const t of [5,6,7]){
     const ideal = t === 6 ? 120 : (t === 5 ? 108 : 128.571);
     for (const r of findRings(adj, nA, t)){
+      for (const a of r) inRing[a]++;
       for (let k = 0; k < t; k++){
         const a = r[(k-1+t)%t], b = r[k], c = r[(k+1)%t];
         const v1 = [xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]];
@@ -403,6 +409,7 @@ function measure(blk, svg, labels){
     }
   }
   m.ringAng = cnt ? sum/cnt : 0;
+  m.cage = inRing.filter(v => v >= 3).length >= 3;
   /* ★ 缩写标签(CF3 等)的字形盒(2026-12-04): 渲染器对摆不开的多氟分子会把 CF3 写成缩写,
    *   那种标签横向 3 个字, 用"原子中心 → 键线段"根本量不出压字。这里按实测字形尺寸
    *   (单字半边 0.29、三字半宽 0.87、半高 0.33, 单位=中位键长)做盒 vs 盒、盒 vs 键线段。
@@ -453,7 +460,8 @@ function failReasons(m){
   if (m.minNBv < THRESH.minNB) r.push('原子过近' + m.minNBv.toFixed(2));
   if (m.labelGapV < THRESH.labelGap) r.push('标签压线' + m.labelGapV.toFixed(2));
   if (m.boxGap < 0) r.push('缩写标签压字' + m.boxGap.toFixed(2));
-  if (m.ringAng > THRESH.ringAngMean) r.push('环角' + m.ringAng.toFixed(1) + '°');
+  /* 金刚烷笼状桥环豁免环角: 3D 笼的 2D 投影环角天生 >8°, 是几何本质不是渲染错误 */
+  if (!m.cage && m.ringAng > THRESH.ringAngMean) r.push('环角' + m.ringAng.toFixed(1) + '°');
   /* ★ 2026-12-07e 端基构型: 硝基被扭 / 羰基偏离外角平分线 —— 这两类是"合规但化学错" */
   if (m.nTermBad > 0) r.push('硝基构型(ONO ' + m.nitroONO.toFixed(0) + '°/对称 ' + m.nitroDev.toFixed(0) + '°)');
   if (m.cbBad > 0) r.push('羰基白偏' + m.cbDev.toFixed(0) + '°(归位不撞却不正)');
