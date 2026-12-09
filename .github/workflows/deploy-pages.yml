@@ -1,0 +1,51 @@
+name: Deploy cocrystal.cn
+
+# 2026-12-09: 内置 Pages workflow 的 deploy 步骤固定 10 分钟超时,
+# 站点 tracked 数据 4.76 GB 在 syncing_files 阶段必然超时 (连续两次失败)。
+# 这里用官方 actions/deploy-pages, 把 timeout 显式拉到 60 分钟; 不改动任何产物数据。
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout (shallow)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Archive Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          timeout: 3600000
+          error_count: 30
+          reporting_interval: 10000
