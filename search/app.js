@@ -5926,7 +5926,20 @@ function _prpSquareRings(blk){
     for (let h = 0; h < nA; h++){
       if (inRing.has(h)) continue;
       const e = elemOf(h);
-      if (e !== 'O' && e !== 'N' && e !== 'S') continue;
+      /* ★ 2026-12-09: 链**碳**也要修。原来只修两配位 O/N/S, 于是被方正段挤歪的烷基链
+       *   一路留到成品图: 实测 1-(5-甲基-2-氧代嘧啶基)-2,6-二甲基-4-(2-丙基苯基)二酯,
+       *   丙基 CH2 处 ∠=90.0°、末端 ∠=145.0°(用户圈出"这个角度不对"), 而五条闸门判据全绿。
+       *   链碳只收 sp3: 含三键或两根重键的是炔/累积二烯, 本来就该 180°, 拉成 120 是错的。
+       *   单侧刚性旋转子树, 角度合格区间与杂原子同一口径(108.5~125.5)。 */
+      if (e === 'C'){
+        let nMul = 0, tri = false;
+        for (const w of adj[h]){
+          const o = bOrder.get(h + ',' + w) || 1;
+          if (o === 3) tri = true;
+          if (o === 2) nMul++;
+        }
+        if (tri || nMul >= 2) continue;
+      } else if (e !== 'O' && e !== 'N' && e !== 'S') continue;
       const nb = adj[h].filter(w => elemOf(w) !== 'H');
       if (nb.length !== 2) continue;
       const [a, b] = nb;
