@@ -4190,6 +4190,13 @@ function _prpBisectorSnap(blk, minDev){
     const ext = adj[i].filter(v => !rn.includes(v));
     if (ext.length !== 1) continue;
     const j = ext[0];
+    /* ★ 环内羰基的 C=O 不是普通"环外取代键"(2026-12-09 修 CC-MBG0H25HF/CC-9quyvAnFf):
+     *   O 是端基(度 1), 本函数把它当悬挂基沿平分线归位, 全档拉长到 1.90×中位键长,
+     *   把 O 推到旁边吲哚环键上 ⇒ 用户看到的"羰基键过长+压线"。
+     *   那个 120/120 是"把 O 推远"换来的量具假象 —— 两根环键在非正六元环里本就不等角。
+     *   羰基角度由 _prpSnapCarbonyls 按 sp2 几何管; 端基 O 一律跳过, 不参与拉长让位。
+     *   镜像让路实测会让分子内非键从 0.628 掉到 0.303(原子重叠), 比偏角更糟, 故不采用。 */
+    if (symOf(j) === 'O' && adj[j].length === 1) continue;
     const dev = devAt(cur, i);
     if (dev === null || dev < TH) continue;
     /* sideCore = 与 i 同侧(被保留那侧)的原子数; 大者=母核, 排后面 */
