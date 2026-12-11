@@ -1941,18 +1941,24 @@
   "file": "products.703.pv.json",
   "n": 2000,
   "total": 30000,
-  "v": 15986356
+  "v": 15980796
  },
  "products.704.json": {
   "file": "products.704.pv.json",
   "n": 2000,
   "total": 30000,
-  "v": 16085274
+  "v": 16079720
  },
  "products.705.json": {
   "file": "products.705.pv.json",
   "n": 2000,
   "total": 7041,
-  "v": 3637296
+  "v": 3635990
+ },
+ "products.706.json": {
+  "file": "products.706.pv.json",
+  "n": 2000,
+  "total": 4760,
+  "v": 2507593
  }
 }
