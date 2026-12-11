@@ -5053,6 +5053,45 @@ function _prpTidyNitro(blk){
     const dev = Math.acos(Math.max(-1, Math.min(1, (bx*rx+by*ry)/(lb*lr)))) * 180/Math.PI;
     if (dev < floor) return blk;         // 修完还不如原来, 整体退回
   }
+  /* ★ 2026-12-11 硝基 O 压到非键合键线的定向救援:
+   * 2,2-二取代四氢喹啉这类拥挤骨架, RDKit 原始坐标会把硝基 O 摆到对面芳环 C–C 键线上
+   * (实测净空 0.001)。_prpNormNitro 见构型已标准就不再动, _prpLabelGapRescue 的拉伸上限
+   * 只有 1.45× 也救不到。按用户定则「角度一定要对 → 挤就拉长键」, 这里只沿 C–NO2 轴
+   * 把整颗硝基刚性外推, ONO/平分线一律不变, 逐档验收取最小够用的一档。 */
+  {
+    const gapNitro = (q, mq) => {
+      let w = 99;
+      for (const gg of ns) for (const o of gg.os) for (const [a, b] of b1){
+        if (a === o || b === o) continue;
+        if (ad[o].indexOf(a) >= 0 || ad[o].indexOf(b) >= 0) continue;
+        const gp = _prpPtSegDist(q[o], q[a], q[b]) / mq;
+        if (gp < w) w = gp;
+      }
+      return w;
+    };
+    if (gapNitro(xy1, med) < 0.42){
+      const cr0 = _prpCrossCount(xy1, b1);
+      let picked = null;
+      for (const g of ns){
+        if (picked) break;
+        const rx = xy1[g.c][0]-xy1[g.n][0], ry = xy1[g.c][1]-xy1[g.n][1];
+        const lr = Math.hypot(rx, ry); if (!(lr > 1e-6)) continue;
+        const ux = -rx/lr, uy = -ry/lr;            // C → N 延长方向
+        const mov = [g.n].concat(g.os);
+        for (let k = 0.05; k <= 1.05; k += 0.05){
+          const q = xy1.map(p => [p[0], p[1]]);
+          for (const a of mov) q[a] = [q[a][0]+ux*med*k, q[a][1]+uy*med*k];
+          const dl = b1.map(([a,b]) => Math.hypot(q[a][0]-q[b][0], q[a][1]-q[b][1])).sort((x,y)=>x-y);
+          const m2 = dl[(dl.length/2)|0] || 1; if (!(m2 > 0.2)) continue;
+          if (dl[dl.length-1]/m2 > 2.55) continue;
+          if (_prpMinNB(q, b1, P1.nAtoms|0) < 0.40) continue;
+          if (_prpCrossCount(q, b1) > cr0) continue;
+          if (gapNitro(q, m2) >= 0.42){ picked = q; break; }
+        }
+      }
+      if (picked){ try { t = _prpSetXY(t, picked); } catch(e){} }
+    }
+  }
   return t;
 }
 
