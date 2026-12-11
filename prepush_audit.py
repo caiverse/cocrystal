@@ -46,8 +46,22 @@ def inchikey_from_smiles(smiles):
         return ''
 
 
-REPO = 'C:/Users/bc/cocrystal'
+# ★ 2026-12-11 路径自定位: 原写死主工作区 C:/Users/bc/cocrystal, 但 pre-push 钩子在
+#   git worktree 里执行的是 worktree 自己那份脚本, 审计却去读主工作区的分片 —— 主工作区
+#   常有未提交 WIP / 缺新分片, 于是要么扫错分片、要么 FileNotFoundError 直接中断推送。
+#   改成按脚本所在目录问 git 要仓库根, 主工作区 / worktree / CI checkout 三种情形都对。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = subprocess.check_output(
+    ['git', '-C', _HERE, 'rev-parse', '--show-toplevel'], text=True
+).strip().replace('\\', '/')
 DATA = REPO + '/search/data'
+# worktree 的 `.git` 是**文件**, 不能当目录写临时日志/快照(实测 OSError Errno 22)。
+# 一切审计临时产物都写到 git 真正的 git-dir(主库 = .git/, worktree = .git/worktrees/<name>/)。
+GIT_DIR = subprocess.check_output(
+    ['git', '-C', REPO, 'rev-parse', '--git-dir'], text=True
+).strip().replace('\\', '/')
+if not os.path.isabs(GIT_DIR):
+    GIT_DIR = os.path.join(REPO, GIT_DIR)
 SHARD_RE = re.compile(r'products\.(\d+)\.json$')
 CODE_RE = re.compile(r'^CC-[0-9A-Za-z]{9}(?:-\d+)?$')
 # 名称中不允许出现原料/编号尾巴；命名必须是产物结构本身的名字
@@ -251,7 +265,7 @@ def main():
             head_src = _git('show', 'HEAD:search/app.js')
             if head_src:
                 try:
-                    gate_app = os.path.join(REPO, '.git', 'app_gate_head.js')
+                    gate_app = os.path.join(GIT_DIR, 'app_gate_head.js')
                     with open(gate_app, 'w', encoding='utf-8', newline='\n') as f:
                         f.write('\n'.join(head_src) + '\n')
                     appjs = gate_app
@@ -281,7 +295,7 @@ def main():
             try:
                 for k, g in enumerate(groups):
                     sub = cmd + ['--shards'] + [str(i) for i in g]
-                    lg = os.path.join(REPO, '.git', 'gate_p%d.log' % k)
+                    lg = os.path.join(GIT_DIR, 'gate_p%d.log' % k)
                     fh = open(lg, 'w', encoding='utf-8')
                     p = subprocess.Popen(sub, cwd=REPO, stdout=fh, stderr=subprocess.STDOUT)
                     procs.append((p, fh, g))
@@ -356,7 +370,7 @@ def main():
         head_src = _git('show', 'HEAD:search/app.js')
         if head_src:
             try:
-                appjs = os.path.join(REPO, '.git', 'app_gate_head.js')
+                appjs = os.path.join(GIT_DIR, 'app_gate_head.js')
                 with open(appjs, 'w', encoding='utf-8', newline='\n') as f:
                     f.write('\n'.join(head_src) + '\n')
             except OSError as e:
