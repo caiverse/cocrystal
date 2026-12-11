@@ -1,8 +1,11 @@
 name: Deploy cocrystal.cn
 
-# 2026-12-09: 内置 Pages workflow 的 deploy 步骤固定 10 分钟超时,
-# 站点 tracked 数据 4.76 GB 在 syncing_files 阶段必然超时 (连续两次失败)。
-# 这里用官方 actions/deploy-pages, 把 timeout 显式拉到 60 分钟; 不改动任何产物数据。
+# 2026-12-11: 仓库 tracked 4.6GB / 分片解压后 7.4GB, 超 Pages 发布产物 1GB 硬限,
+# 且 syncing_files 阶段超 10 分钟硬超时 => 连续 3 次部署失败, 线上卡在 608 万条。
+# 解法: build 阶段生成 _site/ 精简发布目录 —— 大分片/fp/preview 用 gzip -9 压成 .gz
+# (实测 JSON 压到 7.5%, 全站 7.8GB -> 0.72GB), 元数据与小文件原样复制。
+# 前端 app.js::_fetchShardGz 优先取 .json.gz 并用 DecompressionStream 解压, 404 回退 .json。
+# 仓库源码仍保留未压缩 .json —— 闸门/本地开发/CSD 维护全部不受影响。
 
 on:
   push:
@@ -28,10 +31,33 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Build slim _site (gzip large shards)
+        run: |
+          set -e
+          mkdir -p _site
+          # 1) 全量复制仓库到 _site（.git/排除）
+          rsync -a --exclude='.git' --exclude='_site' ./ _site/
+          # 2) 大分片 products.N.json -> products.N.json.gz（原 .json 从发布目录删掉）
+          find _site/search/data -maxdepth 1 -type f -name 'products.[0-9]*.json' -print0 | while IFS= read -r -d '' f; do
+            gzip -9 -c "$f" > "$f.gz" && rm -f "$f"
+          done
+          # 3) 指纹库 fp.N.bin -> fp.N.bin.gz
+          find _site/search/data -maxdepth 1 -type f -name 'fp.*.bin' -print0 | while IFS= read -r -d '' f; do
+            gzip -9 -c "$f" > "$f.gz" && rm -f "$f"
+          done
+          # 4) 预览分片 preview/*.pv.json -> .pv.json.gz
+          find _site/search/data/preview -type f -name '*.pv.json' -print0 | while IFS= read -r -d '' f; do
+            gzip -9 -c "$f" > "$f.gz" && rm -f "$f"
+          done
+          echo "=== _site size ==="
+          du -sh _site
+          echo "=== gz files ==="
+          find _site/search/data -name '*.gz' | wc -l
+
       - name: Archive Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
           retention-days: 1
 
   deploy:

@@ -88,6 +88,36 @@ function elemSuperset(f, QE){
 //   2) 单文件: data/fp.bin(旧部署) -> 直接加载。
 // 单块/单文件格式(与 aggregate.py 写出一致): Uint32 numRecords; 之后每记录:
 //   Uint16 count + count×Uint16 位索引(升序) —— 交错紧凑排列, 无独立 count 表
+// ★ 2026-12-11: gzip 指纹库支持。发布产物压缩后 fp.N.bin.gz，这里优先取 .gz 并解压。
+// 404 回退未压缩 .bin —— 本地开发/闸门/未重打包部署照常工作。
+async function _fetchFPGz(url){
+  if (typeof DecompressionStream === 'function' && typeof ReadableStream === 'function'){
+    const gzUrl = url.replace(/(\.bin)(\?.*)?$/, '.bin.gz$2');
+    if (gzUrl !== url){
+      try {
+        const g = await fetch(gzUrl, {cache: 'no-cache'});
+        if (g.ok && g.body){
+          const enc = (g.headers.get('content-encoding') || '').toLowerCase();
+          if (enc.indexOf('gzip') >= 0 || enc.indexOf('deflate') >= 0 || enc.indexOf('br') >= 0){
+            return await g.arrayBuffer();  // 已被服务器解压
+          }
+          const raw = await g.arrayBuffer();
+          const u8 = new Uint8Array(raw);
+          if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b){
+            const dec = new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'));
+            return await new Response(dec).arrayBuffer();
+          }
+          return raw;  // 非 gzip 字节，原样用
+        }
+        if (g.status !== 404 && g.status !== 403){
+          // 非缺失错误：当作失败回退
+        }
+      } catch(e){}
+    }
+  }
+  const res = await fetch(url, {cache: 'no-cache'});
+  return await res.arrayBuffer();
+}
 async function loadFP(){
   if (FP_READY) return;
   setStructStatus('正在加载指纹库（约 100MB，首次较慢）…');
@@ -113,8 +143,7 @@ async function loadFP(){
   let totalBits = 0;
   FP_N = 0;
   for (let ci = 0; ci < chunkFiles.length; ci++){
-    const res = await fetch(fpURL(ci), {cache: 'no-cache'});
-    const buf = await res.arrayBuffer();
+    const buf = await _fetchFPGz(fpURL(ci));
     const dv = new DataView(buf);
     const n = dv.getUint32(0, true);
     FP_N += n;

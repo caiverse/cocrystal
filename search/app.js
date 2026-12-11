@@ -6859,12 +6859,74 @@ async function _fetchT(url, ms, onProgress, cacheMode){
     clearTimeout(timer);
   }
 }
+/* ★ 2026-12-11: gzip 分片支持。发布产物压到 <1GB 才能过 GitHub Pages 硬限，
+ * 分片在 CI 里压成 products.N.json.gz；这里优先取 .gz 并用浏览器原生 DecompressionStream 解压。
+ * 404 时回退未压缩的 products.N.json —— 本地开发/闸门/未重打包的部署照常工作。
+ * 只解压分片，元数据与预览清单仍走 _fetchT 原文。 */
+function _canGunzip(){
+  return typeof DecompressionStream === 'function' && typeof ReadableStream === 'function' && typeof Response !== 'undefined';
+}
+async function _gunzipResponse(r){
+  // 双保险：若 CDN/服务器已自动解压（Content-Encoding:gzip）或字节头不是 gzip(1f 8b)，
+  // 直接返回原文，避免二次解压把正常 JSON 弄坏。
+  const enc = (r.headers.get('content-encoding') || '').toLowerCase();
+  if (enc.indexOf('gzip') >= 0 || enc.indexOf('deflate') >= 0 || enc.indexOf('br') >= 0) return r;
+  const buf = await r.arrayBuffer();
+  const u8 = new Uint8Array(buf);
+  if (u8.length < 2 || u8[0] !== 0x1f || u8[1] !== 0x8b){
+    return new Response(buf, { status: r.status, statusText: r.statusText });
+  }
+  const ds = new DecompressionStream('gzip');
+  const dec = new Blob([buf]).stream().pipeThrough(ds);
+  const blob = await new Response(dec).blob();
+  return new Response(blob, { status: r.status, statusText: r.statusText });
+}
+async function _fetchShardGz(url, ms, onProgress){
+  if (!_canGunzip()) return _fetchT(url, ms, onProgress);
+  const gzUrl = url.replace(/(\.json)(\?.*)?$/, '.json.gz$2');
+  if (gzUrl === url) return _fetchT(url, ms, onProgress);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const g = await fetch(gzUrl, { cache: 'force-cache', signal: ctl.signal });
+    if (g.ok && g.body){
+      // 进度按解压前的字节数近似（gzip 很小，秒级完成，进度意义不大）
+      if (onProgress){
+        const total = Number(g.headers.get('content-length')) || 0;
+        onProgress(total || 1, total || 1);
+      }
+      return await _gunzipResponse(g);
+    }
+    if (g.status !== 404 && g.status !== 403) {
+      // 非"文件不存在"的错误按原样返回，交给上层重试逻辑处理
+      return g;
+    }
+  } catch(e){
+    if (e && e.name === 'AbortError') throw new Error('TIMEOUT');
+    // .gz 请求网络异常：回退未压缩分片
+  } finally {
+    clearTimeout(timer);
+  }
+  return _fetchT(url, ms, onProgress);
+}
+/* 通用 JSON gzip 加载（预览分片用）：优先 .gz，404 回退原文。 */
+async function _fetchJsonGz(url, ms){
+  if (!_canGunzip()) return _fetchT(url, ms);
+  const gzUrl = url.replace(/(\.json)(\?.*)?$/, '.json.gz$2');
+  if (gzUrl === url) return _fetchT(url, ms);
+  try {
+    const g = await fetch(gzUrl, { cache: 'force-cache' });
+    if (g.ok && g.body) return await _gunzipResponse(g);
+    if (g.status !== 404 && g.status !== 403) return g;
+  } catch(e){}
+  return _fetchT(url, ms);
+}
 async function _fetchShardWithRetry(name){
   let lastErr = null;
   for (let attempt = 0; attempt < 6; attempt++){
     try {
       const big = FULL_PROGRESS && FULL_PROGRESS.name === name;
-      const r = await _fetchT(_dataURL(name), 90000, big ? (got, total) => {
+      const r = await _fetchShardGz(_dataURL(name), 90000, big ? (got, total) => {
         // 后台下载: 进度画到 meta 上(此时 loading 遮罩已隐藏, 写它没人看得见)
         FULL_PROGRESS.got = got;
         if (total) FULL_PROGRESS.total = total;
@@ -7046,7 +7108,7 @@ async function loadCategory(cat){
       const pv = PREVIEW_MANIFEST[pvShard];
       try {
         _setStatus('正在加载「' + cat + '」预览（' + (pv.n || 0).toLocaleString() + ' 条）…');
-        const pres = await _fetchT('data/preview/' + pv.file + '?v=' + pv.v, 20000);
+        const pres = await _fetchJsonGz('data/preview/' + pv.file + '?v=' + pv.v, 20000);
         if (pres.ok){
           const arr = await pres.json();
           if (_installPreview(pvShard, arr)){
@@ -7157,7 +7219,7 @@ async function load(){
       const pv = PREVIEW_MANIFEST[pvShard];
       try {
         _setLoadingText(`正在加载「${def}」预览（${(pv.n || 0).toLocaleString()} 条）…`);
-        const pres = await _fetchT('data/preview/' + pv.file + '?v=' + pv.v, 20000);
+        const pres = await _fetchJsonGz('data/preview/' + pv.file + '?v=' + pv.v, 20000);
         if (!pres.ok) throw new Error('HTTP ' + pres.status);
         const arr = await pres.json();
         if (_installPreview(pvShard, arr)){
