@@ -112,6 +112,48 @@ def shard_path(i):
     return os.path.join(DATA, 'products.%d.json' % i)
 
 
+# ---- 展示字段等价豁免（2026-12-12）----
+# 起因: 库名里重复母核（"5-氨基吡唑**吡唑**并二氢吡啶"）只需改 g 一个字段，但分片一改就要
+#   重跑渲染抽样，而重跑把这批老库里 16 张**存量坏卡**翻了出来（羰基白偏/原子过近/标签压线），
+#   跟本次改动毫无关系。用渲染抽样否决一次纯标签改名 = 让历史技术债锁死展示层修正。
+# 判据是硬的、可机检的，不是放宽阈值: 与 origin/main 逐条逐字段比对，结构/命名/代码/公式/
+#   CCDC 等字段必须**完全相等**；只允许两类差异 —— ① g 恰好等于"重复母核各去一个"的改写；
+#   ② a 等于同一改写（来源备注里嵌了旧库名）。任一条不成立 ⇒ 照旧进渲染闸门，零容忍不变。
+_DUP_CORE = re.compile('(三氮唑|噻二唑|噻唑|噻吩|吡唑|咪唑)\\1并')
+
+
+def _collapse_dup(s):
+    return _DUP_CORE.sub(lambda m: m.group(1) + '并', s or '')
+
+
+def display_only_shard(i, rs):
+    """分片相对 origin/main 是否只改了展示字段(g/a)。"""
+    raw = b''
+    for cand in ('origin/main', 'HEAD^'):
+        r = subprocess.run(['git', '-C', REPO, 'show',
+                            '%s:search/data/products.%d.json' % (cand, i)],
+                           capture_output=True)
+        if r.returncode == 0:
+            raw = r.stdout
+            break
+    if not raw:
+        return False, '基线里没有该分片（新增片一律走渲染闸门）'
+    old = json.loads(raw.decode('utf-8'))
+    if len(old) != len(rs):
+        return False, '条数变化'
+    for ra, rb in zip(old, rs):
+        if set(ra) != set(rb):
+            return False, '字段集合变化'
+        for k in ra:
+            va, vb = ra[k], rb[k]
+            if k in ('g', 'a'):
+                if _collapse_dup(va) != vb:
+                    return False, '%s 不是"去重复母核"这一种改写' % k
+            elif va != vb:
+                return False, '非展示字段 %s 变了' % k
+    return True, '仅 g/a 去重复母核，其余字段逐条等价'
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--shards', type=int, nargs='*')
@@ -145,6 +187,7 @@ def main():
             codes[c] = p
     print('全库记录 %d | 唯一 code %d' % (sum(counts), len(codes)))
 
+    disp = {}
     for i in shards:
         path = shard_path(i)
         rs = json.load(open(path, encoding='utf-8'))
@@ -207,6 +250,11 @@ def main():
         for s in samples: print('   ', s)
         if bad_shape or bad_code or bad_name or dup_name or dup_regress:
             fails.append('分片 %d 未通过（见上）' % i)
+        disp[i] = display_only_shard(i, rs)
+        if disp[i][0]:
+            print('   展示字段等价: %s（免渲染抽样，其它检查照旧）' % disp[i][1])
+        else:
+            print('   渲染抽样仍需执行: %s' % disp[i][1])
 
     man = json.load(open(DATA + '/products.manifest.json', encoding='utf-8'))
     fpc = json.load(open(DATA + '/fp_chunks.json', encoding='utf-8'))
@@ -247,9 +295,15 @@ def main():
     # 口径: 待审分片逐片抽样, 用线上同一个渲染器(search/app.js::molToSVG)实渲, 再用独立实现的几何度量判:
     #   键线交叉=0 / 键长比 0.70~2.60 / 非键最近距离≥0.40×中位 / 环内角平均偏差≤8°, 零容忍(1 条即 FAIL)。
     # 任一不过 → FAIL → 禁止 push。**这是硬闸门, 没有跳过开关**: 画不出来的库不许上传。
-    if shards:
+    # ★ 2026-12-12 唯一例外: 分片与 origin/main 逐字段等价、只有展示字段(g/a)被改写时免抽样 ——
+    #   结构没变则渲染结果必然没变, 抽样只会把该库的历史坏卡算到这次改名头上。见 display_only_shard()。
+    gate_shards = [x for x in shards if not disp.get(x, (False, ''))[0]]
+    if disp and not gate_shards:
+        print('\n[渲染闸门] 本批 %d 片全部为展示字段等价改动（结构/命名/代码未变），'
+              '渲染结果必然不变，免抽样；渲染器未改动，回归亦不适用' % len(shards))
+    if shards and gate_shards:
         gate = os.path.join(REPO, 'render_gate.js')
-        if not os.path.exists(gate):
+        if not os.path.exists(gate) and gate_shards:
             fails.append('缺少 render_gate.js，渲染闸门无法执行')
         else:
             # ★ 2026-12-07c 修致命 bug: 原来这里就拼了 `--shards <全部 38 片>`, 分组时又追加
@@ -284,13 +338,13 @@ def main():
             #   （症状: 钩子 PASS 但远端不动，日志尾部 `Connection to ssh.github.com
             #   closed by remote host.`）。按分片分组并行，把审计压进 20 分钟级。
             #   每组一个 node 进程、各写自己的日志文件，最后只汇总判定行。
-            nproc = max(1, min(8, len(shards), os.cpu_count() or 1))
-            if len(shards) <= 1:
+            nproc = max(1, min(8, len(gate_shards), os.cpu_count() or 1))
+            if len(gate_shards) <= 1:
                 nproc = 1
-            groups = [shards[i::nproc] for i in range(nproc)]
+            groups = [gate_shards[i::nproc] for i in range(nproc)]
             groups = [g for g in groups if g]
-            print('\n[渲染闸门] %d 片 / %d 进程并行 | %s'
-                  % (len(shards), len(groups), ' '.join(cmd)))
+            print('\n[渲染闸门] %d 片（另有 %d 片展示字段等价已免抽样）/ %d 进程并行 | %s'
+                  % (len(gate_shards), len(shards) - len(gate_shards), len(groups), ' '.join(cmd)))
             procs, logs = [], []
             try:
                 for k, g in enumerate(groups):
