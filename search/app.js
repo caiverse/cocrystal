@@ -3616,6 +3616,98 @@ function _prpShrinkBiaryl(blk){
  *   这里只对这种病态(sp2 碳的两根单键夹角 >140°)动手: 把**非环**那根 substituent 绕羰基碳
  *   刚性转到 120°(刚体旋转不改它内部任何键长键角), 再把 O 归到新的平分线。全部过
  *   非键/交叉/净空三道守卫才采纳。 */
+
+/* ★ 双环取代羰基的平分线退化修复（2026-12-12，存量坏卡 8 张）：
+ *   羰基碳在环外、两根单键各连一个环（芳甲酰基 / 乙酰基连在稠环上），两键夹角 164~180°，
+ *   _prpSnapCarbonyls 的 bl>0.35 守卫跳过；_prpFixCarbonylSpread / _prpFixDegenerateCarbonyl
+ *   又都要求「至少一侧不在环里」⇒ 两者全跳过，O 只能歪着，闸门判白偏。
+ *   这里把其中一侧**整个环系**绕羰基碳刚性转到 120°（不改环内任何键长键角），
+ *   再把 O 放回新外角平分线；拥挤时沿该键逐档外推（只改一根键长），角度绝不妥协。 */
+function _prpFixBiRingCarbonyl(blk){
+  if (!blk) return blk;
+  let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
+  const nA = P.nAtoms | 0; if (!(nA > 3)) return blk;
+  const xy = _prpXYOf(P); if (!xy) return blk;
+  const bonds = _prpBondsOf(P.bondLines, nA), adj = _prpBuildAdj(P.bondLines, nA);
+  if (!bonds.length) return blk;
+  const sym = i => ((P.atomLines[i]||'').trim().split(/\s+/)[3] || '');
+  const ord = new Map();
+  for (const l of P.bondLines){
+    const m = (l||'').match(/^\s*(\d+)\s+(\d+)\s+(\d+)/);
+    if (m){ const a=+m[1]-1, b=+m[2]-1; ord.set(a+','+b,+m[3]); ord.set(b+','+a,+m[3]); }
+  }
+  const ds = bonds.map(([a,b]) => Math.hypot(xy[a][0]-xy[b][0], xy[a][1]-xy[b][1]));
+  const med = ds.slice().sort((a,b)=>a-b)[(ds.length/2)|0] || 1;
+  if (!(med > 0.2)) return blk;
+  const rings = [];
+  for (const t of [3,4,5,6,7]){ try { for (const r of _prpFindRings(adj,nA,t)) rings.push(r); } catch(e){} }
+  const inRing = new Set(); for (const r of rings) for (const v of r) inRing.add(v);
+  const ringOf = new Map();
+  rings.forEach((r,ri)=>{ for (const v of r){ if (!ringOf.has(v)) ringOf.set(v,[]); ringOf.get(v).push(ri); } });
+  const norm = d => { while (d > Math.PI) d -= 2*Math.PI; while (d <= -Math.PI) d += 2*Math.PI; return d; };
+  const ang = (p,a,v) => Math.atan2(p[v][1]-p[a][1], p[v][0]-p[a][0]);
+  const sep = (A,B) => { const t = Math.abs(norm(A-B))*180/Math.PI; return t > 180 ? 360-t : t; };
+  let cur = xy, changed = 0;
+  let gBase = 9; try { gBase = _prpLabelGapInfo(P,cur,med,adj,bonds).gap; } catch(e){}
+  const crossBase = _prpCrossCount(cur,bonds);
+  for (let c=0; c<nA; c++){
+    if (sym(c)!=='C' || inRing.has(c)) continue;
+    const hv = adj[c].filter(k => sym(k) && sym(k)!=='H');
+    if (hv.length!==3) continue;
+    const os = hv.filter(k => sym(k)==='O' && adj[k].length===1 && ord.get(c+','+k)===2);
+    if (os.length!==1) continue;
+    const o = os[0], oth = hv.filter(k=>k!==o);
+    if (oth.length!==2) continue;
+    if (sep(ang(cur,c,oth[0]), ang(cur,c,oth[1])) < 140) continue;
+    if (!oth.every(k=>inRing.has(k))) continue;             // 两侧都在环里才需要这里
+    if (oth.some(k => (ringOf.get(k)||[]).some(ri => rings[ri].indexOf(c)>=0))) continue; // 环含羰基碳 ⇒ 不能整侧旋转
+    let pick = null;
+    for (const wi of [0,1]){
+      const w = oth[wi], fixed = oth[1-wi];
+      const side = new Set([w]), st = [w];
+      while (st.length){ const x=st.pop(); for (const y of adj[x]){ if (y===c||side.has(y)) continue; side.add(y); st.push(y); } }
+      if ([...side].some(v => v!==w && adj[v].indexOf(c)>=0)) continue;  // 侧翼不许绕回 c
+      const L0 = Math.hypot(cur[w][0]-cur[c][0], cur[w][1]-cur[c][1]);
+      if (!(L0>0.2)) continue;
+      const aw = ang(cur,c,w), af = ang(cur,c,fixed);
+      for (const sgn of [1,-1]){
+        const delta = norm(af + sgn*2*Math.PI/3 - aw);
+        if (Math.abs(delta) < 0.05) continue;
+        const C = Math.cos(delta), S = Math.sin(delta);
+        const rot = cur.map(p=>p.slice());
+        for (const t of side){ const dx=cur[t][0]-cur[c][0], dy=cur[t][1]-cur[c][1];
+          rot[t]=[cur[c][0]+dx*C-dy*S, cur[c][1]+dx*S+dy*C]; }
+        const ux=(rot[w][0]-rot[c][0])/L0, uy=(rot[w][1]-rot[c][1])/L0;
+        for (const f of [1.00,1.15,1.30,1.45,1.60,1.80]){
+          if (L0*f/med > 2.45) break;
+          const sh=(f-1)*L0, q=rot.map(p=>p.slice());
+          for (const t of side) q[t]=[rot[t][0]+ux*sh, rot[t][1]+uy*sh];
+          const u=[q[fixed][0]-q[c][0], q[fixed][1]-q[c][1]], v=[q[w][0]-q[c][0], q[w][1]-q[c][1]];
+          const lu=Math.hypot(u[0],u[1])||1, lv=Math.hypot(v[0],v[1])||1;
+          const bx=-(u[0]/lu+v[0]/lv), by=-(u[1]/lu+v[1]/lv), bl=Math.hypot(bx,by);
+          if (!(bl>0.9)) continue;
+          const r=Math.hypot(cur[o][0]-cur[c][0], cur[o][1]-cur[c][1]);
+          q[o]=[q[c][0]+bx/bl*r, q[c][1]+by/bl*r];
+          let mn=999; const hh=[fixed,w,o];
+          for (let x=0;x<3;x++) for (let y=x+1;y<3;y++){ const t=sep(ang(q,c,hh[x]),ang(q,c,hh[y])); if(t<mn) mn=t; }
+          if (mn<100) continue;                             // 角度铁律不让步
+          if (_prpMinNB(q,bonds,nA) < 0.41) continue;
+          if (_prpCrossCount(q,bonds) > crossBase) continue;
+          let g=9; try { g=_prpLabelGapInfo(P,q,med,adj,bonds).gap; } catch(e){}
+          if (g < Math.min(gBase,0.42)-0.02) continue;
+          let mx=0; for (const [a,b] of bonds){ const d=Math.hypot(q[a][0]-q[b][0],q[a][1]-q[b][1]); if(d>mx) mx=d; }
+          if (mx/med > 2.45) continue;
+          if (!pick || mn>pick.mn) pick={q,mn};
+          break;                                            // 最短够用
+        }
+      }
+    }
+    if (pick){ cur=pick.q; changed++; if(globalThis.__PRP_DBG) console.log('[prp] fixBiRingCarbonyl',c+1,pick.mn.toFixed(0)); }
+  }
+  if (!changed) return blk;
+  return _prpSetXY(blk,cur);
+}
+
 function _prpFixCarbonylSpread(blk){
   let P; try { P = _prpParseV2000(blk); } catch(e){ return blk; }
   const nA = P.nAtoms | 0; if (!(nA > 3)) return blk;
@@ -3882,6 +3974,69 @@ function _prpMinNBRescue(blk, floor){
  *   按 1.08→1.45 倍逐档试; 拉到上限仍不够就让净空停在"小部分重叠"上,
  *   取过程中最好的一档(用户明确允许)。绝不转动任何基团。
  *   只处理 gap < 0.40 的分子(全库约 0.5%), 对正常卡零开销。 */
+
+/* ★ 非键贴合兜底（2026-12-12，存量坏卡 8 张，最近距离 0.00~0.21）：
+ *   _prpMinNBRescue 只把整个悬挂环系微转 0.5~3°，两个末端甲基/甲基与稠环碳贴在一起时
+ *   那点角度根本挪不开。这里按用户铁律「角度 > 键长 > 遮挡」只做**沿单键轴纯平移**：
+ *   把贴合原子所在的整侧（内部键长键角一个不动）沿该键推远，取首个达标档。 */
+function _prpNearPairStretch(blk){
+  if (!blk) return blk;
+  let P; try { P=_prpParseV2000(blk); } catch(e){ return blk; }
+  const nA=P.nAtoms|0; if (!(nA>5)) return blk;
+  const xy=_prpXYOf(P); if (!xy) return blk;
+  const bonds=_prpBondsOf(P.bondLines,nA), adj=_prpBuildAdj(P.bondLines,nA);
+  if (bonds.length<2) return blk;
+  const medOf=p=>{ const d=bonds.map(([a,b])=>Math.hypot(p[a][0]-p[b][0],p[a][1]-p[b][1])).sort((x,y)=>x-y); return d[(d.length/2)|0]||1; };
+  const med=medOf(xy); if (!(med>0.2)) return blk;
+  let mn=9, pr=null;
+  for (let i=0;i<nA;i++) for (let j=i+1;j<nA;j++){
+    if (adj[i].indexOf(j)>=0) continue;
+    const d=Math.hypot(xy[i][0]-xy[j][0],xy[i][1]-xy[j][1])/med;
+    if (d<mn){ mn=d; pr=[i,j]; }
+  }
+  if (!pr || mn>=0.40) return blk;
+  const ringBond=new Set();
+  for (const t of [3,4,5,6,7]){
+    let rs=[]; try { rs=_prpFindRings(adj,nA,t); } catch(e){}
+    for (const r of rs) for (const v of r){ const w=r[(r.indexOf(v)+1)%r.length]; ringBond.add(Math.min(v,w)+','+Math.max(v,w)); }
+  }
+  const crossBase=_prpCrossCount(xy,bonds);
+  let gBase=9; try { gBase=_prpLabelGapInfo(P,xy,med,adj,bonds).gap; } catch(e){}
+  let best=null;
+  /* 枚举所有**非环桥键**（含末端甲基键、环系接母核的系链键）：把贴死原子所在那一侧整体沿键轴推远。 */
+  for (const [a,b] of bonds){
+    if (ringBond.has(Math.min(a,b)+','+Math.max(a,b))) continue;
+    for (const [t, anc] of [[a,b],[b,a]]){
+      const side=new Set([t]), st=[t];
+      while(st.length){ const x=st.pop(); for(const y of adj[x]) if(y!==anc&&!side.has(y)){side.add(y);st.push(y);} }
+      const hasA=side.has(pr[0]), hasB=side.has(pr[1]);
+      if (hasA===hasB) continue;                 // 必须只含贴死对中的一个
+      const L=Math.hypot(xy[t][0]-xy[anc][0],xy[t][1]-xy[anc][1]);
+      if (!(L>0.2)) continue;
+      const ux=(xy[t][0]-xy[anc][0])/L, uy=(xy[t][1]-xy[anc][1])/L;
+      for (const f of [1.08,1.15,1.25,1.35,1.45,1.60,1.80,2.00,2.30]){
+        if (L*f/med>2.45) break;
+        const sh=(f-1)*L, q=xy.map(p=>p.slice());
+        for (const v of side) q[v]=[q[v][0]+ux*sh,q[v][1]+uy*sh];
+        const nb=_prpMinNB(q,bonds,nA);
+        if (nb<0.41) continue;
+        const cr=_prpCrossCount(q,bonds);
+        if (cr>Math.max(1,crossBase+1)) continue;
+        let g=9; try { g=_prpLabelGapInfo(P,q,med,adj,bonds).gap; } catch(e){}
+        if (g<Math.min(gBase,0.42)-0.02) continue;
+        let mx=0; for(const [x,y] of bonds){ const d=Math.hypot(q[x][0]-q[y][0],q[x][1]-q[y][1]); if(d>mx) mx=d; }
+        if (mx/med>2.45) continue;
+        /* 先零交叉、再最小拉伸；单处交叉按用户定则只记 WARN */
+        const score=cr*10+f;
+        if (!best || score<best.score) best={q,nb,score,f,cr};
+        break;                                  // 同一根键取首个够用档
+      }
+    }
+  }
+  if (!best) return blk;
+  if (globalThis.__PRP_DBG) console.log('[prp] nearPairStretch',mn.toFixed(2),'->',best.nb.toFixed(2),'×'+best.f,'cross',best.cr);
+  return _prpSetXY(blk,best.q);
+}
 function _prpLabelGapRescue(blk, floor){
   if (!blk) return blk;
   const FL = (typeof floor === 'number') ? floor : 0.40;
@@ -6706,6 +6861,7 @@ function molToSVG(smiles, _w, _h){
       _prpDbgCross(blk, 'snapC');
       /* 最后一道: 非键间距兜底(把对方所在悬挂基团微转 0.5~3°, 只求最近非键距离达标) */
       if (blk){ try { blk = _prpMinNBRescue(blk, 0.41); } catch(e){} }
+      /* ★ 2026-12-12: 两个末端基团贴死（0.00~0.21），微转救不了，沿单键纯拉长分离 */
       /* 标签压线兜底(2026-12-08): 带字母原子 ↔ 非键合键段的垂距, `_prpMinNBRescue` 管不到。 */
       if (blk){ try { blk = _prpLabelGapRescue(blk, 0.40); } catch(e){} }
       _prpDbgCross(blk, 'minNB');
@@ -6758,12 +6914,19 @@ function molToSVG(smiles, _w, _h){
        *   其后的净空兜底会把这次归位压低的净空补回来。 */
       if (blk){ try { blk = _prpFixCarbonylSpread(blk); } catch(e){} }
       if (blk){ try { blk = _prpSnapCarbonyls(blk); } catch(e){} }
+      /* ★ 2026-12-12: 双环取代羰基的平分线退化（两侧都在环里，上面两个修复都跳过）*/
+      if (blk){ try { blk = _prpFixBiRingCarbonyl(blk); } catch(e){ if(globalThis.__PRP_DBG) console.log('[prp] fixBiRingCarbonyl failed',e.message); } }
       /* 净空兜底排在末次硝基收口之后: tidyNitro 把角度修好的同时可能把 CF3 族的净空压到 0.38,
        *   由这里补回; 反过来(先补净空再收口)则那族角度对了仍不合格。 */
       if (blk){ try { blk = _prpLabelGapRescue(blk, 0.40); } catch(e){} }
       _prpDbgCross(blk, 'crossEscape');
       /* ★ 超长联芳键收短: 必须在净空兜底之后(兜底会把系链键推长), 且在刚性旋正之前 */
       if (blk){ try { blk = _prpShrinkBiaryl(blk); } catch(e){ if (globalThis.__PRP_DBG) console.log('[prp] shrinkBiaryl failed', e.message); } }
+      /* ★ 2026-12-12: 贴死原子兜底必须在所有几何修复之后（bisSnap/收口会把已分开的再推回去） */
+      if (blk){ try { blk = _prpNearPairStretch(blk); } catch(e){ if(globalThis.__PRP_DBG) console.log('[prp] nearPairStretch failed',e.message); } }
+      /* ★ 2026-12-12: 贴死拉伸兜底会把原本达标的标签净空重新压穿（实测 CC-37uAAhyy3
+       *   O8↔C20–Cl21 从 ≥0.40 掉到 0.26），所以净空兜底必须在它之后再跑一次。 */
+      if (blk){ try { blk = _prpLabelGapRescue(blk, 0.40); } catch(e){ if(globalThis.__PRP_DBG) console.log('[prp] final labelGapRescue failed',e.message); } }
       /* ★ 标签净空最后再兜一次(2026-12-08): `_prpLabelGapRescue` 原来排在 bisSnap **之前**,
        *   而 bisSnap 的 tier2 允许 net 空降到 0.32(tier1 是 0.42) —— 它采纳完可能留下
        *   gap 0.35 的卡, 后面没人再管, 闸门按 0.40 直接判死(实测 CF3+硝基那一族 4 条)。
