@@ -1,0 +1,104 @@
+{
+  "align": "none",
+  "snap_grid": true,
+  "snap_side_rings": true,
+  "explicit_label_h": true,
+  "tilt": 60,
+  "out": "C:\\Users\\bc\\cocrystal\\deliver_ttz/scheme8_urea_betti",
+  "title": "三唑胺作亲核体（二）：异氰酸酯加成与 Betti 反应",
+  "subtitle": "异氰酸酯加成无副产；Betti 为 2-萘酚 + 芳醛 + 伯胺三组分，胺只作亲核体",
+  "rows": [
+    {
+      "reactants": [
+        {
+          "smiles": "Nn1cnnc1",
+          "caption": "4-氨基三唑",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "CAS 584-13-4, ",
+          "note_tail": "MW 84.08"
+        },
+        {
+          "smiles": "O=C=Nc1ccccc1",
+          "caption": "异氰酸苯酯",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "CAS 103-71-9"
+        }
+      ],
+      "conditions": [
+        "THF, rt, 2 h"
+      ],
+      "products": [
+        {
+          "smiles": "O=C(Nc1ccccc1)Nn1cnnc1",
+          "caption": "N-氨基脲产物",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C9H9N5O",
+          "note_tail": ", MW 203.20"
+        }
+      ]
+    },
+    {
+      "reactants": [
+        {
+          "smiles": "Oc1ccc2ccccc2c1",
+          "caption": "2-萘酚",
+          "pad": [
+            10,
+            10
+          ]
+        },
+        {
+          "smiles": "O=Cc1ccccc1",
+          "caption": "苯甲醛",
+          "pad": [
+            10,
+            10
+          ]
+        },
+        {
+          "smiles": "Nn1cnnc1",
+          "caption": "4-氨基三唑",
+          "pad": [
+            10,
+            10
+          ]
+        }
+      ],
+      "conditions": [
+        "EtOH, 回流 4 h"
+      ],
+      "products": [
+        {
+          "smiles": "Oc1c(C(Nn2cnnc2)c2ccccc2)ccc2ccccc12",
+          "caption": "Betti 碱产物",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "",
+          "note_tail": "MW 316.36"
+        }
+      ]
+    }
+  ],
+  "workflow": {
+    "title": "操作要点与范围",
+    "steps": [
+      "1. 脲：等摩尔混合，THF 中室温 2 h 即定量，抽滤即可",
+      "2. Betti：2-萘酚 1 eq + 芳醛 1 eq + 胺 1 eq，乙醇回流 4 h，冷析晶",
+      "3. 不做 Mannich（NH_2 会迁到环 NH）、不另做 CS_2 关环（产物同 3-巯基三唑）"
+    ],
+    "footer": [
+      "脲无离去小分子；Betti 脱 1 分子 H_2O。Betti 库 1,107 条为本批最大一块"
+    ]
+  }
+}

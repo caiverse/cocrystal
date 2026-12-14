@@ -1,0 +1,101 @@
+{
+  "align": "none",
+  "snap_grid": true,
+  "snap_side_rings": true,
+  "explicit_label_h": true,
+  "tilt": 60,
+  "out": "C:\\Users\\bc\\cocrystal\\deliver_ttz/scheme5_hydrazone",
+  "title": "三唑 4-氨基与醛缩合：N-亚芳基氨基（腙）库",
+  "subtitle": "N–NH_2 与芳醛脱水成腙式 C=N–N；比普通 Schiff 碱稳定，不易水解",
+  "rows": [
+    {
+      "reactants": [
+        {
+          "smiles": "Cc1nnc(S)n1N",
+          "caption": "3a",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "",
+          "note_tail": "MW 130.18"
+        },
+        {
+          "smiles": "O=Cc1ccccc1",
+          "caption": "苯甲醛",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "CAS 100-52-7"
+        }
+      ],
+      "conditions": [
+        "EtOH, AcOH (cat.)",
+        "回流 3 h"
+      ],
+      "products": [
+        {
+          "smiles": "Cc1nnc(S)n1N=Cc1ccccc1",
+          "caption": "腙产物（Ar = Ph）",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C10H10N4S",
+          "note_tail": ", MW 218.29"
+        }
+      ]
+    },
+    {
+      "reactants": [
+        {
+          "smiles": "Cc1nnc(S)n1N",
+          "caption": "3a",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "",
+          "note_tail": "MW 130.18"
+        },
+        {
+          "smiles": "O=Cc1ccc(Cl)cc1",
+          "caption": "4-氯苯甲醛",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "CAS 104-88-1"
+        }
+      ],
+      "conditions": [
+        "EtOH, AcOH (cat.)",
+        "回流 3 h"
+      ],
+      "products": [
+        {
+          "smiles": "Cc1nnc(S)n1N=Cc1ccc(Cl)cc1",
+          "caption": "腙产物（Ar = 4-ClPh）",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C10H9ClN4S",
+          "note_tail": ", MW 252.73"
+        }
+      ]
+    }
+  ],
+  "workflow": {
+    "title": "操作要点（通用条件）",
+    "steps": [
+      "1. 3a（1 eq）与芳醛（1.05 eq）溶于乙醇，加 2-3 滴冰醋酸",
+      "2. 回流 3 h，TLC 跟踪至 3a 消失；冷却析晶",
+      "3. 抽滤、冷乙醇洗，乙醇/DMF 重结晶"
+    ],
+    "footer": [
+      "缩合只发生在 4-位的 N-氨基上；3-位巯基与环上 N 均不参与"
+    ]
+  }
+}

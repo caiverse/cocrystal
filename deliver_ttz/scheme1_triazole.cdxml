@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd">
+
+<CDXML CreationProgram="WorkBuddy (RDKit)" Name="scheme1_triazole.cdxml" BondLength="14.2" LineWidth="1.0" LabelFont="4" LabelSize="11">
+ <colortable>
+  <color r="1" g="1" b="1"/>
+  <color r="0" g="0" b="0"/>
+  <color r="1" g="0" b="0"/>
+  <color r="0" g="0.6" b="0"/>
+  <color r="0" g="0" b="1"/>
+  <color r="1" g="1" b="0"/>
+ </colortable>
+ <fonttable>
+  <font id="3" name="SimSun"/>
+  <font id="4" name="Arial"/>
+ </fonttable>
+ <page id="1001" BoundingBox="0 0 540.0 719.75">
+  <t id="1002" p="150.82 66.00" LabelJustification="Left">
+   <s font="3" size="15" face="1">三氮唑</s>
+   <s font="4" size="15" face="1">-3-</s>
+   <s font="3" size="15" face="1">硫醇中间体</s>
+   <s font="4" size="15" face="1"> 3a / 3b </s>
+   <s font="3" size="15" face="1">的合成</s>
+  </t>
+  <t id="1003" p="119.42 88.00" LabelJustification="Left">
+   <s font="3" size="10">硫代碳酰肼与羧酸回流成环，脱</s>
+   <s font="4" size="10"> 2 </s>
+   <s font="3" size="10">分子</s>
+   <s font="4" size="10"> H</s>
+   <s font="4" size="10" face="32">2</s>
+   <s font="4" size="10">O</s>
+   <s font="3" size="10">；</s>
+   <s font="4" size="10">R</s>
+   <s font="4" size="10" face="64">1</s>
+   <s font="4" size="10"> = CH</s>
+   <s font="4" size="10" face="32">3</s>
+   <s font="4" size="10"> (3a) / H (3b)</s>
+  </t>
+  <t id="1004" p="282.84 179.00" LabelJustification="Left">
+   <s font="3" size="10">回流</s>
+   <s font="4" size="10">, 4 h</s>
+  </t>
+  <fragment id="1005" BoundingBox="112.70 173.62 157.38 236.38">
+   <n id="1006" p="147.38 226.38" Element="7"/>
+   <n id="1007" p="147.38 212.12" Element="7"/>
+   <n id="1008" p="135.04 205.00" Element="6"/>
+   <n id="1009" p="122.70 212.12" Element="16"/>
+   <n id="1010" p="135.04 190.75" Element="7"/>
+   <n id="1011" p="122.70 183.62" Element="7"/>
+   <b id="1012" B="1006" E="1007" Order="1" LineWidth="1.0"/>
+   <b id="1013" B="1007" E="1008" Order="1" LineWidth="1.0"/>
+   <b id="1014" B="1008" E="1009" Order="2" LineWidth="1.0"/>
+   <b id="1015" B="1008" E="1010" Order="1" LineWidth="1.0"/>
+   <b id="1016" B="1010" E="1011" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1017" p="110.04 259.00" LabelJustification="Left">
+   <s font="3" size="10">硫代碳酰肼</s>
+  </t>
+  <t id="1018" p="107.48 273.00" LabelJustification="Left">
+   <s font="4" size="8">CAS 2231-57-4</s>
+  </t>
+  <fragment id="1019" BoundingBox="194.38 184.31 239.07 225.69">
+   <n id="1020" p="204.38 194.31" Element="6"/>
+   <n id="1021" p="216.72 201.44" Element="6"/>
+   <n id="1022" p="229.07 194.31" Element="8"/>
+   <n id="1023" p="216.72 215.69" Element="8"/>
+   <b id="1024" B="1020" E="1021" Order="1" LineWidth="1.0"/>
+   <b id="1025" B="1021" E="1022" Order="2" LineWidth="1.0"/>
+   <b id="1026" B="1021" E="1023" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1027" p="176.72 259.00" LabelJustification="Left">
+   <s font="3" size="10">乙酸（兼作溶剂）</s>
+  </t>
+  <t id="1028" p="216.72 273.00" LabelJustification="Left"/>
+  <fragment id="1029" BoundingBox="366.07 173.28 420.96 236.72">
+   <n id="1030" p="404.39 226.72" Element="6"/>
+   <n id="1031" p="401.42 212.78" Element="6"/>
+   <n id="1032" p="410.96 202.19" Element="7"/>
+   <n id="1033" p="403.83 189.85" Element="7"/>
+   <n id="1034" p="389.90 192.81" Element="6"/>
+   <n id="1035" p="379.31 183.28" Element="16"/>
+   <n id="1036" p="388.41 206.99" Element="7"/>
+   <n id="1037" p="376.07 214.11" Element="7"/>
+   <b id="1038" B="1030" E="1031" Order="1" LineWidth="1.0"/>
+   <b id="1039" B="1031" E="1032" Order="2" LineWidth="1.0"/>
+   <b id="1040" B="1032" E="1033" Order="1" LineWidth="1.0"/>
+   <b id="1041" B="1033" E="1034" Order="2" LineWidth="1.0"/>
+   <b id="1042" B="1034" E="1035" Order="1" LineWidth="1.0"/>
+   <b id="1043" B="1034" E="1036" Order="1" LineWidth="1.0"/>
+   <b id="1044" B="1036" E="1037" Order="1" LineWidth="1.0"/>
+   <b id="1045" B="1036" E="1031" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1046" p="364.47 259.00" LabelJustification="Left">
+   <s font="4" size="10">3a  R</s>
+   <s font="4" size="10" face="64">1</s>
+   <s font="4" size="10"> = CH</s>
+   <s font="4" size="10" face="32">3</s>
+  </t>
+  <t id="1047" p="354.50 273.00" LabelJustification="Left">
+   <s font="4" size="8">C</s>
+   <s font="4" size="8" face="32">3</s>
+   <s font="4" size="8">H</s>
+   <s font="4" size="8" face="32">6</s>
+   <s font="4" size="8">N</s>
+   <s font="4" size="8" face="32">4</s>
+   <s font="4" size="8">S</s>
+   <s font="4" size="8">, MW 130.18</s>
+  </t>
+  <t id="1048" p="172.09 209.00" LabelJustification="Left">
+   <s font="4" size="13">+</s>
+  </t>
+  <arrow id="1049" FillType="None" ArrowheadType="Solid" ArrowheadHead="Full" LineWidth="1.3" BoundingBox="255.07 202.00 350.07 208.00" Head3D="350.07 205.00 0" Tail3D="255.07 205.00 0"/>
+  <t id="1050" p="282.96 369.00" LabelJustification="Left">
+   <s font="3" size="10">回流</s>
+   <s font="4" size="10">, 4 h</s>
+  </t>
+  <fragment id="1051" BoundingBox="111.59 363.62 156.27 426.38">
+   <n id="1052" p="146.27 416.38" Element="7"/>
+   <n id="1053" p="146.27 402.12" Element="7"/>
+   <n id="1054" p="133.93 395.00" Element="6"/>
+   <n id="1055" p="121.59 402.12" Element="16"/>
+   <n id="1056" p="133.93 380.75" Element="7"/>
+   <n id="1057" p="121.59 373.62" Element="7"/>
+   <b id="1058" B="1052" E="1053" Order="1" LineWidth="1.0"/>
+   <b id="1059" B="1053" E="1054" Order="1" LineWidth="1.0"/>
+   <b id="1060" B="1054" E="1055" Order="2" LineWidth="1.0"/>
+   <b id="1061" B="1054" E="1056" Order="1" LineWidth="1.0"/>
+   <b id="1062" B="1056" E="1057" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1063" p="108.93 449.00" LabelJustification="Left">
+   <s font="3" size="10">硫代碳酰肼</s>
+  </t>
+  <t id="1064" p="106.36 463.00" LabelJustification="Left">
+   <s font="4" size="8">CAS 2231-57-4</s>
+  </t>
+  <fragment id="1065" BoundingBox="193.27 373.96 239.19 416.04">
+   <n id="1066" p="229.19 405.33" Element="8"/>
+   <n id="1067" p="216.85 398.21" Element="6"/>
+   <n id="1068" p="216.85 383.96" Element="8"/>
+   <n id="1069" p="203.27 406.04" Element="1"/>
+   <b id="1070" B="1066" E="1067" Order="1" LineWidth="1.0"/>
+   <b id="1071" B="1067" E="1068" Order="2" LineWidth="1.0"/>
+   <b id="1072" B="1067" E="1069" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1073" p="206.23 449.00" LabelJustification="Left">
+   <s font="3" size="10">甲酸</s>
+  </t>
+  <t id="1074" p="216.23 463.00" LabelJustification="Left"/>
+  <fragment id="1075" BoundingBox="366.19 366.64 423.06 423.36">
+   <n id="1076" p="376.19 397.38" Element="7"/>
+   <n id="1077" p="390.13 400.34" Element="7"/>
+   <n id="1078" p="395.92 413.36" Element="6"/>
+   <n id="1079" p="410.10 411.87" Element="7"/>
+   <n id="1080" p="413.06 397.93" Element="7"/>
+   <n id="1081" p="400.72 390.81" Element="6"/>
+   <n id="1082" p="399.23 376.64" Element="16"/>
+   <b id="1083" B="1076" E="1077" Order="1" LineWidth="1.0"/>
+   <b id="1084" B="1077" E="1078" Order="1" LineWidth="1.0"/>
+   <b id="1085" B="1078" E="1079" Order="2" LineWidth="1.0"/>
+   <b id="1086" B="1079" E="1080" Order="1" LineWidth="1.0"/>
+   <b id="1087" B="1080" E="1081" Order="2" LineWidth="1.0"/>
+   <b id="1088" B="1081" E="1082" Order="1" LineWidth="1.0"/>
+   <b id="1089" B="1081" E="1077" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1090" p="371.28 449.00" LabelJustification="Left">
+   <s font="4" size="10">3b  R</s>
+   <s font="4" size="10" face="64">1</s>
+   <s font="4" size="10"> = H</s>
+  </t>
+  <t id="1091" p="355.61 463.00" LabelJustification="Left">
+   <s font="4" size="8">C</s>
+   <s font="4" size="8" face="32">2</s>
+   <s font="4" size="8">H</s>
+   <s font="4" size="8" face="32">4</s>
+   <s font="4" size="8">N</s>
+   <s font="4" size="8" face="32">4</s>
+   <s font="4" size="8">S</s>
+   <s font="4" size="8">, MW 116.15</s>
+  </t>
+  <t id="1092" p="170.98 399.00" LabelJustification="Left">
+   <s font="4" size="13">+</s>
+  </t>
+  <arrow id="1093" FillType="None" ArrowheadType="Solid" ArrowheadHead="Full" LineWidth="1.3" BoundingBox="255.19 392.00 350.19 398.00" Head3D="350.19 395.00 0" Tail3D="255.19 395.00 0"/>
+  <t id="1094" p="165.27 495.00" LabelJustification="Left">
+   <s font="3" size="13">操作要点（参照原文 Experimental）</s>
+  </t>
+  <t id="1095" p="110.48 527.00" LabelJustification="Left">
+   <s font="4" size="11">1. </s>
+   <s font="3" size="11">硫代碳酰肼</s>
+   <s font="4" size="11"> 94.2 mmol </s>
+   <s font="3" size="11">加入羧酸</s>
+   <s font="4" size="11"> 659 mmol</s>
+   <s font="3" size="11">（酸过量兼作溶剂）</s>
+  </t>
+  <t id="1096" p="176.79 553.00" LabelJustification="Left">
+   <s font="4" size="11">2. </s>
+   <s font="3" size="11">回流搅拌</s>
+   <s font="4" size="11"> 4 h</s>
+   <s font="3" size="11">，</s>
+   <s font="4" size="11">TLC </s>
+   <s font="3" size="11">跟踪至原料消失</s>
+  </t>
+  <t id="1097" p="159.38 579.00" LabelJustification="Left">
+   <s font="4" size="11">3. </s>
+   <s font="3" size="11">冷却，倾入冰水，析出固体；抽滤、冰水洗</s>
+  </t>
+  <t id="1098" p="152.04 605.00" LabelJustification="Left">
+   <s font="4" size="11">4. </s>
+   <s font="3" size="11">乙醇重结晶，得</s>
+   <s font="4" size="11"> 3a / 3b</s>
+   <s font="3" size="11">（白色至浅黄色固体）</s>
+  </t>
+  <t id="1099" p="109.43 631.00" LabelJustification="Left">
+   <s font="4" size="10">3-</s>
+   <s font="3" size="10">位为巯基</s>
+   <s font="4" size="10">/</s>
+   <s font="3" size="10">硫酮互变异构：本库统一按</s>
+   <s font="4" size="10"> 4H-1,2,4-</s>
+   <s font="3" size="10">三唑</s>
+   <s font="4" size="10">-3-</s>
+   <s font="3" size="10">硫醇</s>
+   <s font="4" size="10"> </s>
+   <s font="3" size="10">命名与画图</s>
+  </t>
+ </page>
+</CDXML>

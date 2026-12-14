@@ -1,0 +1,100 @@
+{
+  "align": "none",
+  "snap_grid": true,
+  "snap_side_rings": true,
+  "explicit_label_h": true,
+  "tilt": 60,
+  "out": "C:\\Users\\bc\\cocrystal\\deliver_ttz/scheme7_amine",
+  "title": "三唑胺作亲核体（一）：N-酰化与 N-磺酰化",
+  "subtitle": "4-氨基-1,2,4-三唑的 NH_2 是 N–N 型（类肼），亲核性强于芳胺；环上 N 与 3-位 S 不竞争",
+  "rows": [
+    {
+      "reactants": [
+        {
+          "smiles": "Nn1cnnc1",
+          "caption": "4-氨基三唑",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "CAS 584-13-4, ",
+          "note_tail": "MW 84.08"
+        },
+        {
+          "smiles": "CC(=O)Cl",
+          "caption": "乙酰氯",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "CAS 75-36-5"
+        }
+      ],
+      "conditions": [
+        "DCM, Et_3N",
+        "0 °C"
+      ],
+      "products": [
+        {
+          "smiles": "CC(=O)Nn1cnnc1",
+          "caption": "N-酰化产物",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C4H6N4O",
+          "note_tail": ", MW 126.12"
+        }
+      ]
+    },
+    {
+      "reactants": [
+        {
+          "smiles": "Nn1cnnc1",
+          "caption": "4-氨基三唑",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "",
+          "note_tail": "MW 84.08"
+        },
+        {
+          "smiles": "Cc1ccc(S(=O)(=O)Cl)cc1",
+          "caption": "对甲苯磺酰氯",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "CAS 98-59-9"
+        }
+      ],
+      "conditions": [
+        "吡啶, 0 °C"
+      ],
+      "products": [
+        {
+          "smiles": "Cc1ccc(S(=O)(=O)Nn2cnnc2)cc1",
+          "caption": "N-磺酰化产物",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C9H10N4O2S",
+          "note_tail": ", MW 238.27"
+        }
+      ]
+    }
+  ],
+  "workflow": {
+    "title": "操作要点",
+    "steps": [
+      "1. 底物 1 eq，酰氯/磺酰氯 1.05 eq，碱至少 1.2 eq（中和生成的 HCl）",
+      "2. 0 °C 滴加，升至室温 2-4 h；加水析出，乙醇重结晶",
+      "3. 只上 N-酰基/磺酰基，不生成环 N 取代物"
+    ],
+    "footer": [
+      "分子式按「胺 + 酰氯 − HCl」逐条核验；N-酰化 214 条、N-磺酰化 24 条"
+    ]
+  }
+}

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>产物库检索站 · 共晶科技</title>
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg?v=2">
+<link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="../brand/apple-touch-icon.png?v=2">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="长沙共晶科技有限公司">
+<meta property="og:title" content="产物库检索站 | 长沙共晶科技有限公司">
+<meta property="og:description" content="关键词 / 分子式 / CAS / 产品代码 / 试剂 / CCDC 一键检索，结构式实时绘制">
+<meta property="og:url" content="https://cocrystal.cn/search/">
+<meta property="og:image" content="https://cocrystal.cn/brand/og-image.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css?v=20261129a">
+<!-- 全站访问量统计：本页只计数，数字显示在首页页脚 -->
+<!-- ★ 2026-12-06: 这里**不能**用 <script defer src>。该域名走 Cloudflare，国内无代理实测
+     33 秒 ERR_TIMED_OUT；defer 会阻塞 DOMContentLoaded，而本站启动（app.js）挂在
+     DOMContentLoaded 上，等于首屏白转 30 秒以上。改为 window.load 之后再 async 注入，
+     超时发生在首屏渲染之后，与渲染完全解耦。 -->
+<script>
+(function(){
+  window.addEventListener('load', function(){
+    setTimeout(function(){
+      var s = document.createElement('script');
+      s.async = true;
+      s.src = 'https://events.vercount.one/js';
+      document.head.appendChild(s);
+    }, 1500);
+  });
+})();
+</script>
+</head>
+<body>
+<div class="loading" id="loading">
+  <div class="spinner"></div>
+  <div id="loading-text">正在加载结构引擎与产物数据…</div>
+</div>
+
+<header>
+  <div class="title-row">
+    <img class="brandlogo" src="assets/logo-nav.svg?v=2" alt="长沙共晶科技有限公司" width="512" height="120">
+    <h1>产物库检索站</h1>
+    <span class="subtitle">关键词 / 分子式 / CAS / 产品代码 / 试剂 / CCDC 一键检索 · 结构式实时绘制</span>
+  </div>
+  <div class="controls">
+    <input id="search" type="text" placeholder="输入关键词：如 苯甲醛、C14H11NO2、胂酸、酰亚胺、CC-XXXXXXXXX、CCDC 269036…" autocomplete="off">
+    <select id="catFilter"><option value="">全部分类</option></select>
+    <span class="sortbox">排序
+      <select id="sortField">
+        <option value="default">默认（库顺序）</option>
+        <option value="name">名称</option>
+        <option value="name_en">英文名</option>
+        <option value="formula">分子式</option>
+        <option value="mw">分子量</option>
+        <option value="cas">CAS</option>
+        <option value="cat">分类</option>
+        <option value="src">来源库</option>
+      </select>
+      <select id="sortDir">
+        <option value="asc">升序</option>
+        <option value="desc">降序</option>
+      </select>
+    </span>
+    <span class="meta" id="meta">—</span>
+    <a class="qlink" href="../quote.html" title="查看询价清单">询价清单 <span class="qbadge" data-quote-count style="display:none">0</span></a>
+  </div>
+</header>
+
+<section class="struct-panel">
+  <div class="struct-head">
+    <h2>结构检索</h2>
+    <span class="subtitle">子结构 / 完全相同 / 相似度 Top-N · 纯前端（RDKit WASM），全库 <span id="allWan">…</span> 条</span>
+  </div>
+  <div class="struct-controls">
+    <button id="btnLoadKetcher" class="btn">加载画板（Ketcher 在线绘制）</button>
+    <div id="ketcherStatus" class="ketcher-status"></div>
+    <div id="ketcherFrameWrap" class="ketcher-wrap"></div>
+    <textarea id="structInput" class="struct-input" placeholder="或直接粘贴 SMILES / SMARTS（如 c1ccccc1、c1ccncc1、CC(=O)O）。绘制或粘贴后点“结构检索”。"></textarea>
+    <div class="ex-row">
+      <span>示例：</span>
+      <button class="exSmiles" data-smiles="c1ccccc1">苯环</button>
+      <button class="exSmiles" data-smiles="c1ccncc1">吡啶</button>
+      <button class="exSmiles" data-smiles="c1ccoc1">呋喃</button>
+      <button class="exSmiles" data-smiles="c1csc1">噻吩</button>
+      <button class="exSmiles" data-smiles="C(=O)O">羧基</button>
+      <button class="exSmiles" data-smiles="CC(=O)Oc1ccccc1C(=O)O">阿司匹林</button>
+      <button class="exSmiles" data-smiles="c1ccc2[nH]c(=O)[nH]c2c1">嘌呤二酮</button>
+    </div>
+    <div class="mode-row">
+      <label><input type="radio" name="structMode" value="sub" checked> 子结构</label>
+      <label><input type="radio" name="structMode" value="exact"> 完全相同</label>
+      <label><input type="radio" name="structMode" value="similar"> 相似度</label>
+      <span id="structTopNWrap" class="topn" style="display:none">Top-N <input id="structTopN" type="number" min="1" max="500" value="50"></span>
+    </div>
+    <div class="mode-row">
+      <span>范围：</span>
+      <label><input type="radio" name="structScope" value="cat" checked> 当前库</label>
+      <select id="structLibPick" class="scope-pick" title="直接选择要检索的库（括号内是该库条数）"><option value="">（选一个库）</option></select>
+      <label><input type="radio" name="structScope" value="all"> 全库<span class="scope-warn">（流式逐片扫描，慢）</span></label>
+    </div>
+    <div class="mode-row cache-row">
+      <label><input type="checkbox" id="structCacheGz"> 把分片缓存到本机（约 1.3 GB，之后全库扫描不用再下载）</label>
+      <span id="structCacheClear" class="cache-clear" title="删除本机缓存，释放这 1.3 GB">清理缓存</span>
+    </div>
+    <button id="btnStructRun" class="btn btn-primary">结构检索</button>
+    <div id="structStatus" class="struct-status"></div>
+    <div class="progress"><div id="structProgressBar" class="progress-bar"></div></div>
+    <div class="hint">提示：<b>当前库</b>只检索“范围”右边下拉里选中的那个库（括号内是该库条数，越小越快；页面上方的分类下拉与它同步）——小库（几万条以内）一两百毫秒出结果，但站内少数巨型库有百万条以上（如 DHP-乙酰乙酸酯 446 万条），匹配速度实测 0.1–0.15 毫秒/条，会跑到十分钟以上，状态栏会实时显示条数、进度和剩余时间。<b>全库</b>流式逐片扫描（压缩后约 0.8 GB、解压近 7 GB），分片会分给多个后台线程并行算（按 CPU 核数开 2–10 个），桌面实测 5–10 分钟、手机或老机器半小时以上。两种模式都可随时点“取消检索”中止，扫描期间页面保持可操作。完全相同＝同分子式且图同构；相似度基于 Morgan 指纹 Tanimoto。</div>
+  </div>
+</section>
+
+<div class="main">
+  <div class="status" id="status"></div>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" style="display:none">未找到匹配的产物，换个关键词试试。</div>
+  <div class="pager" id="pager"></div>
+</div>
+
+<div class="foot">
+  <div id="srcInfo">数据来源：正在读取产物库统计…</div>
+  <div>检索字段：产物名称、英文名、分子式、SMILES、产品代码（CC- 开头，点卡片可复制）、反应分类、来源库、所用试剂、CCDC 编号。多关键词空格分隔为「与」关系。</div>
+  <div><b>结构检索</b>：在上方“结构检索”面板用画板绘制或粘贴 SMILES/SMARTS，支持子结构、完全相同、相似度 Top-N 三种模式，结果同样展示于下方卡片网格。</div>
+  <div style="margin-top:6px"><a href="../privacy.html" style="color:#6b7785">隐私政策</a> · <a href="../quote.html" style="color:#6b7785">询价清单</a> · <a href="../" style="color:#6b7785">返回首页</a> · © 长沙共晶科技有限公司</div>
+</div>
+
+<script src="lib/rdkit/RDKit_minimal.js"></script>
+<!-- 版本号强制破缓存: 改了 JS 必须升 v 号, 否则用户仍拿浏览器缓存旧版 -->
+<script src="../quote-store.js?v=1"></script>
+<script src="app.js?v=20261214b"></script>
+<script src="structsearch.js?v=20261214f"></script>
+<script>
+// 产物库统计：运行时读取 data/stats.json + data/products.manifest.json，改库后自动更新
+// 总数以 manifest.count(分片清单, 聚合/去重都会更新)为准；库构成取 stats.json
+(function(){
+  function fill(st,man){
+    var libs=st.by_library||{}, totalLibs=Object.keys(libs).length;
+    var n=(man&&man.count!=null)?man.count:(st.total||0);
+    var nReag=(st.n_reagent!=null)?st.n_reagent:Object.keys(libs).filter(function(k){return k.indexOf('清单')>=0;}).length;
+    var nProd=(st.n_product!=null)?st.n_product:(totalLibs-nReag);
+    var nCat=st.by_category?Object.keys(st.by_category).length:0;
+    var a=document.getElementById('srcInfo');
+    if(a) a.textContent='数据来源：'+totalLibs+' 个产物库与原料库（'+nProd+' 个产物库 + '+nReag+' 个原料库，按 '+nCat+' 个分类聚合，共 '+n.toLocaleString()+' 条），全部带结构 SMILES；结构式由 RDKit 本地渲染，支持砷/金属等杂元素。';
+    var b=document.getElementById('allWan');
+    if(b) b.textContent=(n/10000).toFixed(0)+' 万';
+  }
+  Promise.all([
+    fetch('data/stats.json').then(function(r){return r.json();}),
+    fetch('data/products.manifest.json').then(function(r){return r.json();}).catch(function(){return null;})
+  ]).then(function(a){fill(a[0],a[1]);}).catch(function(){});
+})();
+// 分片缓存: 仅缓存不可变的 products/fp 分片, 回访免下载。失败不影响检索。
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('sw.js?v=20261205d').catch(function(){});
+  });
+}
+</script>
+</body>
+</html>

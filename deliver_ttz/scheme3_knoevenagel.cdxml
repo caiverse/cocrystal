@@ -1,0 +1,410 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd">
+
+<CDXML CreationProgram="WorkBuddy (RDKit)" Name="scheme3_knoevenagel.cdxml" BondLength="14.2" LineWidth="1.0" LabelFont="4" LabelSize="11">
+ <colortable>
+  <color r="1" g="1" b="1"/>
+  <color r="0" g="0" b="0"/>
+  <color r="1" g="0" b="0"/>
+  <color r="0" g="0.6" b="0"/>
+  <color r="0" g="0" b="1"/>
+  <color r="1" g="1" b="0"/>
+ </colortable>
+ <fonttable>
+  <font id="3" name="SimSun"/>
+  <font id="4" name="Arial"/>
+ </fonttable>
+ <page id="1001" BoundingBox="0 0 540.0 719.75">
+  <t id="1002" p="94.55 66.00" LabelJustification="Left">
+   <s font="4" size="15" face="1">7-</s>
+   <s font="3" size="15" face="1">亚芳基</s>
+   <s font="4" size="15" face="1">-</s>
+   <s font="3" size="15" face="1">三唑并噻二嗪</s>
+   <s font="4" size="15" face="1"> 7a / 7t </s>
+   <s font="3" size="15" face="1">的</s>
+   <s font="4" size="15" face="1"> Knoevenagel </s>
+   <s font="3" size="15" face="1">缩合</s>
+  </t>
+  <t id="1003" p="97.34 88.00" LabelJustification="Left">
+   <s font="4" size="10">5 </s>
+   <s font="3" size="10">的</s>
+   <s font="4" size="10"> 7-</s>
+   <s font="3" size="10">位活性亚甲基与芳醛在</s>
+   <s font="4" size="10"> KOH/CH</s>
+   <s font="4" size="10" face="32">3</s>
+   <s font="4" size="10">OH </s>
+   <s font="3" size="10">中回流脱水；</s>
+   <s font="4" size="10">R</s>
+   <s font="4" size="10" face="64">2</s>
+   <s font="4" size="10"> = H (7a) / OH (7t)</s>
+  </t>
+  <t id="1004" p="287.87 179.00" LabelJustification="Left">
+   <s font="4" size="10">KOH, CH</s>
+   <s font="4" size="10" face="32">3</s>
+   <s font="4" size="10">OH</s>
+  </t>
+  <t id="1005" p="308.29 193.00" LabelJustification="Left">
+   <s font="3" size="10">回流</s>
+  </t>
+  <fragment id="1006" BoundingBox="59.19 158.86 153.61 251.14">
+   <n id="1007" p="143.61 211.62" Element="6"/>
+   <n id="1008" p="133.03 221.16" Element="6"/>
+   <n id="1009" p="134.53 235.33" Element="7"/>
+   <n id="1010" p="121.52 241.14" Element="7"/>
+   <n id="1011" p="111.97 230.55" Element="6"/>
+   <n id="1012" p="119.09 218.21" Element="7"/>
+   <n id="1013" p="111.95 205.87" Element="7"/>
+   <n id="1014" p="97.70 205.88" Element="6"/>
+   <n id="1015" p="90.57 193.55" Element="6"/>
+   <n id="1016" p="97.69 181.20" Element="6"/>
+   <n id="1017" p="90.55 168.86" Element="6"/>
+   <n id="1018" p="76.30 168.88" Element="6"/>
+   <n id="1019" p="69.19 181.22" Element="6"/>
+   <n id="1020" p="76.32 193.56" Element="6"/>
+   <n id="1021" p="90.59 218.23" Element="6"/>
+   <n id="1022" p="97.72 230.56" Element="16"/>
+   <b id="1023" B="1007" E="1008" Order="1" LineWidth="1.0"/>
+   <b id="1024" B="1008" E="1009" Order="2" LineWidth="1.0"/>
+   <b id="1025" B="1009" E="1010" Order="1" LineWidth="1.0"/>
+   <b id="1026" B="1010" E="1011" Order="2" LineWidth="1.0"/>
+   <b id="1027" B="1011" E="1012" Order="1" LineWidth="1.0"/>
+   <b id="1028" B="1012" E="1013" Order="1" LineWidth="1.0"/>
+   <b id="1029" B="1013" E="1014" Order="2" LineWidth="1.0"/>
+   <b id="1030" B="1014" E="1015" Order="1" LineWidth="1.0"/>
+   <b id="1031" B="1015" E="1016" Order="2" LineWidth="1.0"/>
+   <b id="1032" B="1016" E="1017" Order="1" LineWidth="1.0"/>
+   <b id="1033" B="1017" E="1018" Order="2" LineWidth="1.0"/>
+   <b id="1034" B="1018" E="1019" Order="1" LineWidth="1.0"/>
+   <b id="1035" B="1019" E="1020" Order="2" LineWidth="1.0"/>
+   <b id="1036" B="1014" E="1021" Order="1" LineWidth="1.0"/>
+   <b id="1037" B="1021" E="1022" Order="1" LineWidth="1.0"/>
+   <b id="1038" B="1012" E="1008" Order="1" LineWidth="1.0"/>
+   <b id="1039" B="1020" E="1015" Order="1" LineWidth="1.0"/>
+   <b id="1040" B="1022" E="1011" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1041" p="100.84 269.32" LabelJustification="Left">
+   <s font="4" size="10">5a</s>
+  </t>
+  <t id="1042" p="64.05 283.32" LabelJustification="Left">
+   <s font="4" size="8">C</s>
+   <s font="4" size="8" face="32">11</s>
+   <s font="4" size="8">H</s>
+   <s font="4" size="8" face="32">10</s>
+   <s font="4" size="8">N</s>
+   <s font="4" size="8" face="32">4</s>
+   <s font="4" size="8">S</s>
+   <s font="4" size="8">, MW 230.30</s>
+  </t>
+  <fragment id="1043" BoundingBox="190.61 170.32 254.79 239.68">
+   <n id="1044" p="223.41 180.32" Element="8"/>
+   <n id="1045" p="216.29 192.66" Element="6"/>
+   <n id="1046" p="223.41 205.00" Element="6"/>
+   <n id="1047" p="216.29 217.34" Element="6"/>
+   <n id="1048" p="223.42 229.68" Element="6"/>
+   <n id="1049" p="237.67 229.68" Element="6"/>
+   <n id="1050" p="244.79 217.34" Element="6"/>
+   <n id="1051" p="237.66 205.00" Element="6"/>
+   <n id="1052" p="200.61 192.66" Element="1"/>
+   <b id="1053" B="1044" E="1045" Order="2" LineWidth="1.0"/>
+   <b id="1054" B="1045" E="1046" Order="1" LineWidth="1.0"/>
+   <b id="1055" B="1046" E="1047" Order="2" LineWidth="1.0"/>
+   <b id="1056" B="1047" E="1048" Order="1" LineWidth="1.0"/>
+   <b id="1057" B="1048" E="1049" Order="2" LineWidth="1.0"/>
+   <b id="1058" B="1049" E="1050" Order="1" LineWidth="1.0"/>
+   <b id="1059" B="1050" E="1051" Order="2" LineWidth="1.0"/>
+   <b id="1060" B="1051" E="1046" Order="1" LineWidth="1.0"/>
+   <b id="1061" B="1045" E="1052" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1062" p="207.70 269.32" LabelJustification="Left">
+   <s font="3" size="10">苯甲醛</s>
+  </t>
+  <t id="1063" p="160.23 283.32" LabelJustification="Left">
+   <s font="4" size="8">CAS 100-52-7, </s>
+   <s font="4" size="8">C</s>
+   <s font="4" size="8" face="32">7</s>
+   <s font="4" size="8">H</s>
+   <s font="4" size="8" face="32">6</s>
+   <s font="4" size="8">O</s>
+   <s font="4" size="8">, MW 106.12</s>
+  </t>
+  <fragment id="1064" BoundingBox="381.79 148.68 485.41 261.32">
+   <n id="1065" p="471.46 240.73" Element="6"/>
+   <n id="1066" p="467.04 227.18" Element="6"/>
+   <n id="1067" p="475.41 215.64" Element="7"/>
+   <n id="1068" p="467.03 204.12" Element="7"/>
+   <n id="1069" p="453.48 208.53" Element="6"/>
+   <n id="1070" p="453.49 222.78" Element="7"/>
+   <n id="1071" p="441.15 229.92" Element="7"/>
+   <n id="1072" p="428.81 222.80" Element="6"/>
+   <n id="1073" p="416.47 229.93" Element="6"/>
+   <n id="1074" p="404.13 222.82" Element="6"/>
+   <n id="1075" p="391.79 229.95" Element="6"/>
+   <n id="1076" p="391.80 244.20" Element="6"/>
+   <n id="1077" p="404.15 251.32" Element="6"/>
+   <n id="1078" p="416.48 244.18" Element="6"/>
+   <n id="1079" p="428.80 208.55" Element="6"/>
+   <n id="1080" p="416.45 201.43" Element="6"/>
+   <n id="1081" p="416.44 187.18" Element="6"/>
+   <n id="1082" p="428.78 180.05" Element="6"/>
+   <n id="1083" p="428.77 165.80" Element="6"/>
+   <n id="1084" p="416.42 158.68" Element="6"/>
+   <n id="1085" p="404.09 165.82" Element="6"/>
+   <n id="1086" p="404.10 180.07" Element="6"/>
+   <n id="1087" p="441.13 201.42" Element="16"/>
+   <b id="1088" B="1065" E="1066" Order="1" LineWidth="1.0"/>
+   <b id="1089" B="1066" E="1067" Order="2" LineWidth="1.0"/>
+   <b id="1090" B="1067" E="1068" Order="1" LineWidth="1.0"/>
+   <b id="1091" B="1068" E="1069" Order="2" LineWidth="1.0"/>
+   <b id="1092" B="1069" E="1070" Order="1" LineWidth="1.0"/>
+   <b id="1093" B="1070" E="1071" Order="1" LineWidth="1.0"/>
+   <b id="1094" B="1071" E="1072" Order="2" LineWidth="1.0"/>
+   <b id="1095" B="1072" E="1073" Order="1" LineWidth="1.0"/>
+   <b id="1096" B="1073" E="1074" Order="2" LineWidth="1.0"/>
+   <b id="1097" B="1074" E="1075" Order="1" LineWidth="1.0"/>
+   <b id="1098" B="1075" E="1076" Order="2" LineWidth="1.0"/>
+   <b id="1099" B="1076" E="1077" Order="1" LineWidth="1.0"/>
+   <b id="1100" B="1077" E="1078" Order="2" LineWidth="1.0"/>
+   <b id="1101" B="1072" E="1079" Order="1" LineWidth="1.0"/>
+   <b id="1102" B="1079" E="1080" Order="2" LineWidth="1.0"/>
+   <b id="1103" B="1080" E="1081" Order="1" LineWidth="1.0"/>
+   <b id="1104" B="1081" E="1082" Order="2" LineWidth="1.0"/>
+   <b id="1105" B="1082" E="1083" Order="1" LineWidth="1.0"/>
+   <b id="1106" B="1083" E="1084" Order="2" LineWidth="1.0"/>
+   <b id="1107" B="1084" E="1085" Order="1" LineWidth="1.0"/>
+   <b id="1108" B="1085" E="1086" Order="2" LineWidth="1.0"/>
+   <b id="1109" B="1079" E="1087" Order="1" LineWidth="1.0"/>
+   <b id="1110" B="1070" E="1066" Order="1" LineWidth="1.0"/>
+   <b id="1111" B="1078" E="1073" Order="1" LineWidth="1.0"/>
+   <b id="1112" B="1086" E="1081" Order="1" LineWidth="1.0"/>
+   <b id="1113" B="1087" E="1069" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1114" p="428.04 269.32" LabelJustification="Left">
+   <s font="4" size="10">7a</s>
+  </t>
+  <t id="1115" p="391.25 283.32" LabelJustification="Left">
+   <s font="4" size="8">C</s>
+   <s font="4" size="8" face="32">18</s>
+   <s font="4" size="8">H</s>
+   <s font="4" size="8" face="32">14</s>
+   <s font="4" size="8">N</s>
+   <s font="4" size="8" face="32">4</s>
+   <s font="4" size="8">S</s>
+   <s font="4" size="8">, MW 318.41</s>
+  </t>
+  <t id="1116" p="168.32 209.00" LabelJustification="Left">
+   <s font="4" size="13">+</s>
+  </t>
+  <arrow id="1117" FillType="None" ArrowheadType="Solid" ArrowheadHead="Full" LineWidth="1.3" BoundingBox="270.79 202.00 365.79 208.00" Head3D="365.79 205.00 0" Tail3D="270.79 205.00 0"/>
+  <t id="1118" p="282.21 369.00" LabelJustification="Left">
+   <s font="4" size="10">KOH, CH</s>
+   <s font="4" size="10" face="32">3</s>
+   <s font="4" size="10">OH</s>
+  </t>
+  <t id="1119" p="302.63 383.00" LabelJustification="Left">
+   <s font="3" size="10">回流</s>
+  </t>
+  <fragment id="1120" BoundingBox="53.56 342.67 147.95 447.33">
+   <n id="1121" p="137.95 407.83" Element="6"/>
+   <n id="1122" p="127.35 417.36" Element="6"/>
+   <n id="1123" p="128.84 431.54" Element="7"/>
+   <n id="1124" p="115.82 437.33" Element="7"/>
+   <n id="1125" p="106.29 426.73" Element="6"/>
+   <n id="1126" p="113.42 414.40" Element="7"/>
+   <n id="1127" p="106.30 402.05" Element="7"/>
+   <n id="1128" p="92.05 402.05" Element="6"/>
+   <n id="1129" p="84.93 389.70" Element="6"/>
+   <n id="1130" p="92.06 377.37" Element="6"/>
+   <n id="1131" p="84.94 365.02" Element="6"/>
+   <n id="1132" p="70.69 365.02" Element="6"/>
+   <n id="1133" p="63.57 352.67" Element="8"/>
+   <n id="1134" p="63.56 377.35" Element="6"/>
+   <n id="1135" p="70.68 389.70" Element="6"/>
+   <n id="1136" p="84.92 414.38" Element="6"/>
+   <n id="1137" p="92.04 426.73" Element="16"/>
+   <b id="1138" B="1121" E="1122" Order="1" LineWidth="1.0"/>
+   <b id="1139" B="1122" E="1123" Order="2" LineWidth="1.0"/>
+   <b id="1140" B="1123" E="1124" Order="1" LineWidth="1.0"/>
+   <b id="1141" B="1124" E="1125" Order="2" LineWidth="1.0"/>
+   <b id="1142" B="1125" E="1126" Order="1" LineWidth="1.0"/>
+   <b id="1143" B="1126" E="1127" Order="1" LineWidth="1.0"/>
+   <b id="1144" B="1127" E="1128" Order="2" LineWidth="1.0"/>
+   <b id="1145" B="1128" E="1129" Order="1" LineWidth="1.0"/>
+   <b id="1146" B="1129" E="1130" Order="1" LineWidth="1.0"/>
+   <b id="1147" B="1130" E="1131" Order="2" LineWidth="1.0"/>
+   <b id="1148" B="1131" E="1132" Order="1" LineWidth="1.0"/>
+   <b id="1149" B="1132" E="1133" Order="1" LineWidth="1.0"/>
+   <b id="1150" B="1132" E="1134" Order="2" LineWidth="1.0"/>
+   <b id="1151" B="1134" E="1135" Order="1" LineWidth="1.0"/>
+   <b id="1152" B="1128" E="1136" Order="1" LineWidth="1.0"/>
+   <b id="1153" B="1136" E="1137" Order="1" LineWidth="1.0"/>
+   <b id="1154" B="1126" E="1122" Order="1" LineWidth="1.0"/>
+   <b id="1155" B="1135" E="1129" Order="2" LineWidth="1.0"/>
+   <b id="1156" B="1137" E="1125" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1157" p="95.47 463.46" LabelJustification="Left">
+   <s font="4" size="10">5c</s>
+  </t>
+  <t id="1158" p="55.29 477.46" LabelJustification="Left">
+   <s font="4" size="8">C</s>
+   <s font="4" size="8" face="32">11</s>
+   <s font="4" size="8">H</s>
+   <s font="4" size="8" face="32">10</s>
+   <s font="4" size="8">N</s>
+   <s font="4" size="8" face="32">4</s>
+   <s font="4" size="8">OS</s>
+   <s font="4" size="8">, MW 246.30</s>
+  </t>
+  <fragment id="1159" BoundingBox="184.95 360.32 249.13 429.68">
+   <n id="1160" p="217.75 370.32" Element="8"/>
+   <n id="1161" p="210.62 382.66" Element="6"/>
+   <n id="1162" p="217.75 395.00" Element="6"/>
+   <n id="1163" p="210.63 407.34" Element="6"/>
+   <n id="1164" p="217.75 419.68" Element="6"/>
+   <n id="1165" p="232.00 419.68" Element="6"/>
+   <n id="1166" p="239.13 407.34" Element="6"/>
+   <n id="1167" p="232.00 395.00" Element="6"/>
+   <n id="1168" p="194.95 382.66" Element="1"/>
+   <b id="1169" B="1160" E="1161" Order="2" LineWidth="1.0"/>
+   <b id="1170" B="1161" E="1162" Order="1" LineWidth="1.0"/>
+   <b id="1171" B="1162" E="1163" Order="2" LineWidth="1.0"/>
+   <b id="1172" B="1163" E="1164" Order="1" LineWidth="1.0"/>
+   <b id="1173" B="1164" E="1165" Order="2" LineWidth="1.0"/>
+   <b id="1174" B="1165" E="1166" Order="1" LineWidth="1.0"/>
+   <b id="1175" B="1166" E="1167" Order="2" LineWidth="1.0"/>
+   <b id="1176" B="1167" E="1162" Order="1" LineWidth="1.0"/>
+   <b id="1177" B="1161" E="1168" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1178" p="202.04 463.46" LabelJustification="Left">
+   <s font="3" size="10">苯甲醛</s>
+  </t>
+  <t id="1179" p="154.57 477.46" LabelJustification="Left">
+   <s font="4" size="8">CAS 100-52-7, </s>
+   <s font="4" size="8">C</s>
+   <s font="4" size="8" face="32">7</s>
+   <s font="4" size="8">H</s>
+   <s font="4" size="8" face="32">6</s>
+   <s font="4" size="8">O</s>
+   <s font="4" size="8">, MW 106.12</s>
+  </t>
+  <fragment id="1180" BoundingBox="376.13 334.54 494.71 455.46">
+   <n id="1181" p="386.13 429.47" Element="6"/>
+   <n id="1182" p="400.06 432.44" Element="6"/>
+   <n id="1183" p="405.85 445.46" Element="7"/>
+   <n id="1184" p="420.03 443.98" Element="7"/>
+   <n id="1185" p="422.99 430.04" Element="6"/>
+   <n id="1186" p="410.66 422.91" Element="7"/>
+   <n id="1187" p="410.66 408.66" Element="7"/>
+   <n id="1188" p="423.01 401.54" Element="6"/>
+   <n id="1189" p="423.01 387.29" Element="6"/>
+   <n id="1190" p="435.36 380.17" Element="6"/>
+   <n id="1191" p="435.36 365.92" Element="6"/>
+   <n id="1192" p="423.03 358.79" Element="6"/>
+   <n id="1193" p="423.03 344.54" Element="8"/>
+   <n id="1194" p="410.68 365.91" Element="6"/>
+   <n id="1195" p="410.68 380.16" Element="6"/>
+   <n id="1196" p="435.34 408.67" Element="6"/>
+   <n id="1197" p="447.69 401.55" Element="6"/>
+   <n id="1198" p="460.03 408.68" Element="6"/>
+   <n id="1199" p="460.02 422.93" Element="6"/>
+   <n id="1200" p="472.36 430.06" Element="6"/>
+   <n id="1201" p="484.70 422.94" Element="6"/>
+   <n id="1202" p="484.71 408.69" Element="6"/>
+   <n id="1203" p="472.37 401.56" Element="6"/>
+   <n id="1204" p="435.34 422.92" Element="16"/>
+   <b id="1205" B="1181" E="1182" Order="1" LineWidth="1.0"/>
+   <b id="1206" B="1182" E="1183" Order="2" LineWidth="1.0"/>
+   <b id="1207" B="1183" E="1184" Order="1" LineWidth="1.0"/>
+   <b id="1208" B="1184" E="1185" Order="2" LineWidth="1.0"/>
+   <b id="1209" B="1185" E="1186" Order="1" LineWidth="1.0"/>
+   <b id="1210" B="1186" E="1187" Order="1" LineWidth="1.0"/>
+   <b id="1211" B="1187" E="1188" Order="2" LineWidth="1.0"/>
+   <b id="1212" B="1188" E="1189" Order="1" LineWidth="1.0"/>
+   <b id="1213" B="1189" E="1190" Order="1" LineWidth="1.0"/>
+   <b id="1214" B="1190" E="1191" Order="2" LineWidth="1.0"/>
+   <b id="1215" B="1191" E="1192" Order="1" LineWidth="1.0"/>
+   <b id="1216" B="1192" E="1193" Order="1" LineWidth="1.0"/>
+   <b id="1217" B="1192" E="1194" Order="2" LineWidth="1.0"/>
+   <b id="1218" B="1194" E="1195" Order="1" LineWidth="1.0"/>
+   <b id="1219" B="1188" E="1196" Order="1" LineWidth="1.0"/>
+   <b id="1220" B="1196" E="1197" Order="2" LineWidth="1.0"/>
+   <b id="1221" B="1197" E="1198" Order="1" LineWidth="1.0"/>
+   <b id="1222" B="1198" E="1199" Order="2" LineWidth="1.0"/>
+   <b id="1223" B="1199" E="1200" Order="1" LineWidth="1.0"/>
+   <b id="1224" B="1200" E="1201" Order="2" LineWidth="1.0"/>
+   <b id="1225" B="1201" E="1202" Order="1" LineWidth="1.0"/>
+   <b id="1226" B="1202" E="1203" Order="2" LineWidth="1.0"/>
+   <b id="1227" B="1196" E="1204" Order="1" LineWidth="1.0"/>
+   <b id="1228" B="1186" E="1182" Order="1" LineWidth="1.0"/>
+   <b id="1229" B="1195" E="1189" Order="2" LineWidth="1.0"/>
+   <b id="1230" B="1203" E="1198" Order="1" LineWidth="1.0"/>
+   <b id="1231" B="1204" E="1185" Order="1" LineWidth="1.0"/>
+  </fragment>
+  <t id="1232" p="431.25 463.46" LabelJustification="Left">
+   <s font="4" size="10">7t</s>
+  </t>
+  <t id="1233" p="389.96 477.46" LabelJustification="Left">
+   <s font="4" size="8">C</s>
+   <s font="4" size="8" face="32">18</s>
+   <s font="4" size="8">H</s>
+   <s font="4" size="8" face="32">14</s>
+   <s font="4" size="8">N</s>
+   <s font="4" size="8" face="32">4</s>
+   <s font="4" size="8">OS</s>
+   <s font="4" size="8">, MW 334.40</s>
+  </t>
+  <t id="1234" p="162.65 399.00" LabelJustification="Left">
+   <s font="4" size="13">+</s>
+  </t>
+  <arrow id="1235" FillType="None" ArrowheadType="Solid" ArrowheadHead="Full" LineWidth="1.3" BoundingBox="265.13 392.00 360.13 398.00" Head3D="360.13 395.00 0" Tail3D="265.13 395.00 0"/>
+  <t id="1236" p="165.27 509.46" LabelJustification="Left">
+   <s font="3" size="13">操作要点（参照原文 Experimental）</s>
+  </t>
+  <t id="1237" p="112.29 541.46" LabelJustification="Left">
+   <s font="4" size="11">1. 5</s>
+   <s font="3" size="11">（</s>
+   <s font="4" size="11">8.68 mmol</s>
+   <s font="3" size="11">）与醛（</s>
+   <s font="4" size="11">11.29 mmol</s>
+   <s font="3" size="11">，</s>
+   <s font="4" size="11">1.3 eq</s>
+   <s font="3" size="11">）溶于</s>
+   <s font="4" size="11"> 25 mL </s>
+   <s font="3" size="11">甲醇</s>
+  </t>
+  <t id="1238" p="171.90 567.46" LabelJustification="Left">
+   <s font="4" size="11">2. </s>
+   <s font="3" size="11">加</s>
+   <s font="4" size="11"> KOH </s>
+   <s font="3" size="11">催化，回流至</s>
+   <s font="4" size="11"> 5 </s>
+   <s font="3" size="11">消失（</s>
+   <s font="4" size="11">TLC</s>
+   <s font="3" size="11">）</s>
+  </t>
+  <t id="1239" p="181.38 593.46" LabelJustification="Left">
+   <s font="4" size="11">3. </s>
+   <s font="3" size="11">冷却，析出固体；抽滤，冷甲醇洗</s>
+  </t>
+  <t id="1240" p="119.96 619.46" LabelJustification="Left">
+   <s font="4" size="11">4. </s>
+   <s font="3" size="11">乙醇</s>
+   <s font="4" size="11">/DMF </s>
+   <s font="3" size="11">重结晶；产物为单一</s>
+   <s font="4" size="11"> E </s>
+   <s font="3" size="11">构型（亚苄基与</s>
+   <s font="4" size="11"> S </s>
+   <s font="3" size="11">反向）</s>
+  </t>
+  <t id="1241" p="97.75 645.46" LabelJustification="Left">
+   <s font="3" size="10">文献</s>
+   <s font="4" size="10"> 7a–7t </s>
+   <s font="3" size="10">已用</s>
+   <s font="4" size="10"> HRMS </s>
+   <s font="3" size="10">分子式逐条回验：</s>
+   <s font="4" size="10">16/20 </s>
+   <s font="3" size="10">完全一致，余</s>
+   <s font="4" size="10"> 4 </s>
+   <s font="3" size="10">个仅缺对应醛</s>
+  </t>
+ </page>
+</CDXML>

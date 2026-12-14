@@ -1,0 +1,163 @@
+[
+ {
+  "code": "CC-365VPJXVL",
+  "s": "COc1ccc(Cn2cc(C3CC(=O)N(c4c([N+](=O)[O-])cccc4[N+](=O)[O-])c4c3c(=O)oc3ccc([N+](=O)[O-])cc43)c3ccccc32)cc1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-PyqJHWIz5",
+  "s": "CCn1cccc1C1CC(=O)N(c2c([N+](=O)[O-])cccc2[N+](=O)[O-])c2c1c(=O)oc1ccc([N+](=O)[O-])cc21",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-41WBcPmHJ",
+  "s": "Cn1ccc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)n1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-YAtvM9ZMJ",
+  "s": "Cn1cc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)cn1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-3ppwQsJqa",
+  "s": "Cc1nc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)co1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-rcBZMr0fY",
+  "s": "Cc1ncc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)s1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-I3oLeot8R",
+  "s": "Cc1oc2ccccc2c1C1CC(=O)N(c2c([N+](=O)[O-])cccc2[N+](=O)[O-])c2c1c(=O)oc1ccc([N+](=O)[O-])cc21",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-3D3hSYOHY",
+  "s": "Cc1sc2ccccc2c1C1CC(=O)N(c2c([N+](=O)[O-])cccc2[N+](=O)[O-])c2c1c(=O)oc1ccc([N+](=O)[O-])cc21",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-5y7AKhuyO",
+  "s": "Cc1[nH]c2ccccc2c1C1CC(=O)N(c2c([N+](=O)[O-])cccc2[N+](=O)[O-])c2c1c(=O)oc1ccc([N+](=O)[O-])cc21",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-wgomjcEuK",
+  "s": "Cc1ncc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)[nH]1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-Jos72IUnn",
+  "s": "Cc1ccc2ccccc2c1C1CC(=O)N(c2c([N+](=O)[O-])cccc2[N+](=O)[O-])c2c1c(=O)oc1ccc([N+](=O)[O-])cc21",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-g8yrpZlQh",
+  "s": "Cc1csc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)n1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-pk1mGRGro",
+  "s": "Cc1coc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)c1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-SgL31gHqz",
+  "s": "Cc1csc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)c1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-7y30yCcQO",
+  "s": "CCOc1ccc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)o1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-xVuMO1gc5",
+  "s": "Cc1cc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)no1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-BxWgrzSLV",
+  "s": "Cc1cnc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)s1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-5FT4yfpHH",
+  "s": "Cc1ccc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)[nH]1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-XYBszS36C",
+  "s": "Cc1ccc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)o1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-DeTePq7F7",
+  "s": "Cc1cc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)co1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-cr2eRAxFE",
+  "s": "Cc1ccc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)s1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-hT8Jeljje",
+  "s": "Cc1cc(C2CC(=O)N(c3c([N+](=O)[O-])cccc3[N+](=O)[O-])c3c2c(=O)oc2ccc([N+](=O)[O-])cc32)cs1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ },
+ {
+  "code": "CC-WVPVIZlkY",
+  "s": "COc1ccc2[nH]cc(C3CC(=O)N(c4c([N+](=O)[O-])cccc4[N+](=O)[O-])c4c3c(=O)oc3ccc([N+](=O)[O-])cc43)c2c1",
+  "tag": "BAD",
+  "sh": 511,
+  "kind": "全量闸门"
+ }
+]

@@ -1,0 +1,95 @@
+{
+  "align": "none",
+  "snap_grid": true,
+  "snap_side_rings": true,
+  "explicit_label_h": true,
+  "tilt": 60,
+  "out": "C:\\Users\\bc\\cocrystal\\deliver_ttz/scheme4_click",
+  "title": "3-位巯基与烯 / 炔的加成（巯基-烯 / 巯基-炔）",
+  "subtitle": "S–H 反马氏加成到端位碳：烯给出 S-烷基，炔给出 S-乙烯基（保留双键）",
+  "rows": [
+    {
+      "reactants": [
+        {
+          "smiles": "Cc1nnc(S)n1N",
+          "caption": "3a",
+          "pad": [
+            10,
+            10
+          ]
+        },
+        {
+          "smiles": "C=Cc1ccccc1",
+          "caption": "苯乙烯",
+          "pad": [
+            10,
+            10
+          ]
+        }
+      ],
+      "conditions": [
+        "AIBN (5 mol%), THF",
+        "70 °C"
+      ],
+      "products": [
+        {
+          "smiles": "Cc1nnc(SCCc2ccccc2)n1N",
+          "caption": "S-烷基化（巯基-烯）",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C11H14N4S",
+          "note_tail": ", MW 234.33"
+        }
+      ]
+    },
+    {
+      "reactants": [
+        {
+          "smiles": "Cc1nnc(S)n1N",
+          "caption": "3a",
+          "pad": [
+            10,
+            10
+          ]
+        },
+        {
+          "smiles": "C#Cc1ccccc1",
+          "caption": "苯乙炔",
+          "pad": [
+            10,
+            10
+          ]
+        }
+      ],
+      "conditions": [
+        "K_2CO_3, DMF",
+        "80 °C"
+      ],
+      "products": [
+        {
+          "smiles": "Cc1nnc(SC=Cc2ccccc2)n1N",
+          "caption": "S-乙烯基化（巯基-炔）",
+          "pad": [
+            10,
+            10
+          ],
+          "note_formula": "C11H12N4S",
+          "note_tail": ", MW 232.31"
+        }
+      ]
+    }
+  ],
+  "workflow": {
+    "title": "说明（本类为文献之外的延伸库）",
+    "steps": [
+      "1. 3a 与烯/炔按 1 : 1.1 投料，THF 或 DMF 中反应",
+      "2. 巯基-烯走自由基历程（AIBN 引发）；巯基-炔走碱促 S-乙烯基化",
+      "3. 反马氏取向：S 接在烯/炔的端位碳上，避免生成马氏异构体"
+    ],
+    "footer": [
+      "条件取巯基-烯/炔加成通用条件，未经实验验证，仅作路线示意"
+    ]
+  }
+}

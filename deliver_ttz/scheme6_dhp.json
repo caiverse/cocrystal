@@ -1,0 +1,109 @@
+{
+  "align": "none",
+  "snap_grid": true,
+  "snap_side_rings": true,
+  "explicit_label_h": true,
+  "tilt": 60,
+  "out": "C:\\Users\\bc\\cocrystal\\deliver_ttz/scheme6_dhp",
+  "title": "Hantzsch 三组分：三唑基取代的 1,4-二氢吡啶（地平骨架）",
+  "subtitle": "芳醛 + 2 分子乙酰乙酸乙酯 + 4-氨基三唑，脱 3 分子 H_2O；胺的 NH_2 氮进入 DHP 环",
+  "rows": [
+    {
+      "reactants": [
+        {
+          "smiles": "O=Cc1ccccc1",
+          "caption": "苯甲醛",
+          "pad": [
+            10,
+            10
+          ]
+        },
+        {
+          "smiles": "CCOC(=O)CC(C)=O",
+          "caption": "乙酰乙酸乙酯 ×2",
+          "pad": [
+            10,
+            10
+          ]
+        },
+        {
+          "smiles": "Nn1cnnc1",
+          "caption": "4-氨基三唑",
+          "pad": [
+            10,
+            10
+          ]
+        }
+      ],
+      "conditions": [
+        "EtOH, 回流 6 h"
+      ],
+      "products": [
+        {
+          "smiles": "CCOC(=O)C1=C(C)N(n2cnnc2)C(C)=C(C(=O)OCC)C1c1ccccc1",
+          "caption": "无硫版",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "",
+          "note_tail": "MW 396.45"
+        }
+      ]
+    },
+    {
+      "reactants": [
+        {
+          "smiles": "O=Cc1ccccc1",
+          "caption": "苯甲醛",
+          "pad": [
+            10,
+            10
+          ]
+        },
+        {
+          "smiles": "CCOC(=O)CC(C)=O",
+          "caption": "乙酰乙酸乙酯 ×2",
+          "pad": [
+            10,
+            10
+          ]
+        },
+        {
+          "smiles": "CSc1nncn1N",
+          "caption": "4-氨基-3-甲硫基三唑",
+          "pad": [
+            10,
+            10
+          ]
+        }
+      ],
+      "conditions": [
+        "EtOH, 回流 6 h"
+      ],
+      "products": [
+        {
+          "smiles": "CCOC(=O)C1=C(C)N(n2cnnc2SC)C(C)=C(C(=O)OCC)C1c1ccccc1",
+          "caption": "甲硫基版",
+          "pad": [
+            10,
+            10
+          ],
+          "note_prefix": "",
+          "note_tail": "MW 442.54"
+        }
+      ]
+    }
+  ],
+  "workflow": {
+    "title": "为什么不用带巯基的 3a",
+    "steps": [
+      "1. 3a 的游离 SH 在乙醇/酸催化回流下会与 β-酮酸酯 Michael 加成",
+      "2. SH 还会被空气氧化成二硫化物，产物不纯、结构归属不可靠",
+      "3. 故 DHP 库固定用 584-13-4（无硫）与 24807-55-4（S 已甲基化）"
+    ],
+    "footer": [
+      "DHP 环氮与三唑 4-位氮之间保留一根 N–N 单键，整分子 4 个氮"
+    ]
+  }
+}
