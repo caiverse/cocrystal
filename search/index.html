@@ -17,6 +17,10 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css?v=20261129a">
+<!-- ★ 2026-12-14: RDKit WASM 7.1MB 在慢网要 30+s。原来要等 body 末尾脚本 + DOMContentLoaded
+     才开始下载，用户干等"结构引擎加载中…"。preload 让浏览器解析到 head 就拉取，
+     与元数据/预览片并行；URL 必须与 app.js locateFile 完全一致(含 ?v=)才能命中预取。 -->
+<link rel="preload" as="fetch" href="lib/rdkit/RDKit_minimal.wasm?v=2">
 <!-- 全站访问量统计：本页只计数，数字显示在首页页脚 -->
 <!-- ★ 2026-12-06: 这里**不能**用 <script defer src>。该域名走 Cloudflare，国内无代理实测
      33 秒 ERR_TIMED_OUT；defer 会阻塞 DOMContentLoaded，而本站启动（app.js）挂在
@@ -131,7 +135,7 @@
 <script src="lib/rdkit/RDKit_minimal.js"></script>
 <!-- 版本号强制破缓存: 改了 JS 必须升 v 号, 否则用户仍拿浏览器缓存旧版 -->
 <script src="../quote-store.js?v=1"></script>
-<script src="app.js?v=20261214d"></script>
+<script src="app.js?v=20261214e"></script>
 <script src="structsearch.js?v=20261214f"></script>
 <script>
 // 产物库统计：运行时读取 data/stats.json + data/products.manifest.json，改库后自动更新
@@ -156,7 +160,7 @@
 // 分片缓存: 仅缓存不可变的 products/fp 分片, 回访免下载。失败不影响检索。
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function(){
-    navigator.serviceWorker.register('sw.js?v=20261205d').catch(function(){});
+    navigator.serviceWorker.register('sw.js?v=20261214e').catch(function(){});
   });
 }
 </script>

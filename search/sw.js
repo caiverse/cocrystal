@@ -6,12 +6,12 @@
  * 缓存名带 CACHE_VER: 站点结构升级时改这个数字即可整体失效旧缓存。
  */
 'use strict';
-const CACHE_VER = 12;   // 2026-12-05d: 分片 URL 带内容指纹 ?v=, 缓存键随内容变; 旧 v10 里的陈旧分片必须整批清掉
+const CACHE_VER = 13;   // 2026-12-14: 纳入 RDKit WASM 缓存(7.1MB, 慢网 30s); 顺便清掉旧版规则缓存
 const CACHE_NAME = 'cocrystal-shards-v' + CACHE_VER;
-// 只接管 products 分片(带 ?v=<manifest.bytes> 指纹, cache-first 才安全)。
+// 接管 products 分片 + RDKit WASM(内容不变, 带 ?v= 指纹, cache-first 安全, 回访秒开)。
 // fp.*.bin 不接管: 它靠 ETag 重校验(structsearch.js 里 cache:'no-cache'),
 // 交给 SW 做 cache-first 会让相似度检索用上旧指纹库。
-const DATA_RE = /\/data\/(products\.\d+\.json)$/;
+const DATA_RE = /\/data\/(products\.\d+\.json)$|\/lib\/rdkit\/(RDKit_minimal\.js|RDKit_minimal\.wasm)$/;
 
 self.addEventListener('install', (ev) => {
   self.skipWaiting();

@@ -60,13 +60,18 @@ function debounce(fn, ms){
 }
 
 /* ---------- RDKit 初始化 ---------- */
+// ★ 2026-12-14: wasm URL 带版本号, 与 index.html 的 <link rel=preload> 完全一致才能命中预取;
+//   顺带破 CDN 缓存(内容不变, 回访应直接命中 SW/浏览器缓存)。
 async function initRDKit(){
   if (typeof initRDKitModule !== 'function'){
     console.warn('RDKit 脚本未加载');
     return;
   }
   try{
-    RDKit = await initRDKitModule({ locateFile: (f) => 'lib/rdkit/' + f });
+    const WASM_V = '?v=2';
+    RDKit = await initRDKitModule({
+      locateFile: (f) => 'lib/rdkit/' + f + (f.endsWith('.wasm') ? WASM_V : '')
+    });
     RDKit.prefer_coordgen(true);   // 强制使用新版坐标生成器: 与首页侧栏结构图同一画法(取向规范、自适应居中、大小一致)
     console.log('RDKit 就绪');
     if (DATA.length) render();   // 数据已就绪则重绘当前页结构式
@@ -75,6 +80,11 @@ async function initRDKit(){
     RDKit = null;
   }
 }
+// ★ 2026-12-14: 立刻发起 WASM 请求(与 preload 衔接), 不等 DOMContentLoaded。
+//   RDKit_minimal.js 在 app.js 之前加载, 此处 initRDKitModule 已可用。
+let _rdkitInitStarted = false;
+function kickRDKit(){ if (!_rdkitInitStarted){ _rdkitInitStarted = true; initRDKit(); } }
+kickRDKit();
 
 /* ---------- 悬挂(末端)环"系链两侧夹角 = 90°+180°/n"(苯环即 120°/120°)规范化 ----------
  * 用户要求: 悬挂苯环系链左右两个角度必须是 120°。coordgen 有两类偏差, 分两道工序处理:
@@ -8091,7 +8101,9 @@ function drawStructures(slice){
       const svg = molToSVG(r.s);
       node.innerHTML = svg ? svg : `<div class="noimg">结构渲染失败<br>${fmtFormula(r.f||'')}</div>`;
     } else if (r.s && !RDKit){
-      node.innerHTML = '<div class="noimg">结构引擎加载中…</div>';
+      // ★ 2026-12-14: WASM 慢网要 30+s, 别留 24 个空白"加载中"。先给分子式/名称,
+      //   RDKit 就绪后 initRDKit 会 render() 一次性补画结构式。
+      node.innerHTML = `<div class="noimg struct-pending">结构引擎加载中…<br><b>${fmtFormula(r.f||'')}</b></div>`;
     } else {
       node.innerHTML = `<div class="noimg">源数据无 SMILES<br>分子式：${fmtFormula(r.f||'—')}</div>`;
     }
@@ -8140,7 +8152,7 @@ function renderPager(pages, start, end, total){
 
 /* ---------- 启动 ---------- */
 window.addEventListener('DOMContentLoaded', async () => {
-  initRDKit();
+  kickRDKit();   // 兜底: 正常情况下 kickRDKit() 已在脚本顶部调用
   try{
     await load();
   }catch(e){
