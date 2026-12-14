@@ -2859,22 +2859,37 @@ function _prpFinalizeAcridoneCarbonyls(blk){
   let core6 = null, coreSys = null;
   let sysList = [];
   try { sysList = _prpPendantSystems(adj, nA); } catch(e){ sysList = []; }
-  for (const s of sysList){
-    if (s.S.size > 20) continue;
+  /* ★ 2026-12-14: 稠合母核不能从 _prpPendantSystems 里找 —— 那函数只返回"单点悬挂系",
+   *   八氢吖啶-1,8-二酮这种双环己烯酮+N 的稠合核心被拆成两个悬挂苯环(7/12), 核心永远找不到 ⇒
+   *   两个环羰基停在 95°/145°, =O 压到 9-芳基键上。改为直接按"共享≥2 原子的环组"识别母核。 */
+  const ringGroups = [];
+  {
+    const par = rings.map((_, i) => i);
+    const find = i => { while (par[i] !== i){ par[i] = par[par[i]]; i = par[i]; } return i; };
+    for (let i = 0; i < rings.length; i++) for (let j = i + 1; j < rings.length; j++){
+      let sh = 0; for (const a of rings[i].r) if (rings[j].r.indexOf(a) >= 0) sh++;
+      if (sh >= 2){ const x = find(i), y = find(j); if (x !== y) par[x] = y; }
+    }
+    const gm = new Map();
+    rings.forEach((o, i) => { const k = find(i); if (!gm.has(k)) gm.set(k, []); gm.get(k).push(o); });
+    for (const grp of gm.values()) ringGroups.push(grp);
+  }
+  for (const grp of ringGroups){
+    const S = new Set(); for (const { r } of grp) for (const a of r) S.add(a);
     let six = 0, other = 0;
-    for (const { t, r } of rings) if (r.every(a => s.S.has(a))){ if (t === 6) six++; else other++; }
+    for (const { t } of grp){ if (t === 6) six++; else other++; }
     if (six < 2 || other) continue;
     const r6 = new Set();
-    for (const { t, r } of rings) if (t === 6 && r.every(a => s.S.has(a))) for (const a of r) r6.add(a);
+    for (const { t, r } of grp) if (t === 6) for (const a of r) r6.add(a);
     let nCount = 0, carbonyl = 0, ringCarbonyl = 0;
-    for (const a of s.S){
+    for (const a of S){
       if (sym(a) === 'N') nCount++;
       if (sym(a) !== 'C') continue;
       for (const b of adj[a]) if (sym(b) === 'O' && dbl.has(a+'-'+b)){
         carbonyl++; if (r6.has(a)) ringCarbonyl++;
       }
     }
-    if (nCount === 1 && carbonyl >= 2 && ringCarbonyl >= 1){ core6 = r6; coreSys = s; break; }
+    if (nCount === 1 && carbonyl >= 2 && ringCarbonyl >= 1){ core6 = r6; coreSys = { S }; break; }
   }
   if (!core6 || !coreSys) return blk;
   /* 同一个分子里若悬挂环系自带环羰基(4-羟基喹啉、尿嘧啶等)也一并归位。 */
