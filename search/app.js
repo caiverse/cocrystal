@@ -7844,6 +7844,12 @@ function _buildCatFilter(){
 
 /* ---------- 检索 ---------- */
 let SEARCH_SEQ = 0;          // 后来者覆盖: 新输入作废旧检索, 不丢帧
+/* ★ 2026-12-14: 关键词检索默认跨全库。
+ * 首屏下拉停在默认库只是"浏览定位", 不代表用户想限定范围。用户一旦输入关键词,
+ * 若没主动选过库(USER_PICKED_CAT=false)且下拉仍是默认库, 就自动切到"全部分类"
+ * 走两段式跨全库检索, 否则只搜当前库会漏结果(实测「5-氨基间苯二甲酸」当前库 621 / 全库 16,004)。
+ * 用户主动从下拉选库后 USER_PICKED_CAT=true, 之后严格在所选库内检索。 */
+let USER_PICKED_CAT = false;
 async function search(){
   // 首屏/切库是否需要等完整分片, 由"当前库有没有预览片"自动决定(见下面 pvOnly), 不再需要开关参数
   const mySeq = ++SEARCH_SEQ;
@@ -7851,9 +7857,19 @@ async function search(){
   try {
     window.SIM_MAP = {};   // 文本检索时清除结构检索遗留的相似度标注
     const q = document.getElementById('search').value.trim().toLowerCase();
-    const cat = document.getElementById('catFilter').value;
+    const sel = document.getElementById('catFilter');
+    let cat = sel.value;
     const terms = q.split(/\s+/).filter(Boolean);
     const isCodeQuery = q.startsWith('cc-');   // 以 CC- 开头视为产品代码精确/前缀检索
+
+    // ★ 关键词默认跨全库: 有关键词、用户没主动选过库、且下拉停在默认库 →
+    //   自动切到"全部分类", 让下面的两段式分支补全全库并扩展结果。
+    //   只在"确有关键词"时触发: 首屏/切库空关键词保持原样, 不拉全部分片。
+    if (terms.length && !USER_PICKED_CAT && cat){
+      cat = '';
+      sel.value = '';
+      if (CURRENT_SCOPE) CURRENT_SCOPE = '';
+    }
 
     // 范围切换: 指定类别 -> 只加载该类别分片; 全部分类 -> 补全全库
     // ★ 但"空关键词 + 全部分类"是首屏状态, 不补全全库 —— 否则一打开就拉 84 个分片把页面卡死。
@@ -7917,8 +7933,15 @@ async function search(){
         window._bgLoading = true;
         window.ensureAllLoaded().then(() => {
           window._bgLoading = false;
-          if (mySeq === SEARCH_SEQ) return;      // 用户已在补全新输入, 让它自己搜
-          search();                              // 补全完成, 自动重搜扩展到全库
+          // ★ 2026-12-14 修正: 原写 `if (mySeq === SEARCH_SEQ) return` —— 序号未被覆盖(即无新输入)
+          //   时反而放弃重搜, 全库补全后结果永远停在部分分片(关键词跨全库时只出默认库那几十条)。
+          //   改用"当前状态"判定, 不依赖 mySeq: 下载 6.8GB 期间用户可能又输入过, 最后那次 search
+          //   因 _bgLoading=true 没注册自己的 then, 若按旧序号 return 结果就停在部分分片。
+          //   只要此刻仍是"有关键词 + 全部分类 + 未主动选库", 就重搜扩展到全库。
+          //   重搜时 needFull=false, 不会再启动 ensureAllLoaded, 无循环风险。
+          const nowQ = document.getElementById('search').value.trim();
+          const nowCat = document.getElementById('catFilter').value;
+          if (nowQ && !nowCat && !USER_PICKED_CAT) search();
         }).catch(() => { window._bgLoading = false; });
       }
       if (!needFull){ CURRENT_SCOPE = ''; _updateMeta(); }
@@ -7961,12 +7984,15 @@ async function search(){
     const scopeShards = (CURRENT_SCOPE && CATMAP && CATMAP.byCategory && CATMAP.byCategory[CURRENT_SCOPE]) || [];
     const pvNow = scopeShards.reduce((s, n) => s + (PREVIEW_LOADED[n] || 0), 0);
     const pvOnly = pvNow > 0 && !scopeShards.every(n => LOADED_SHARDS.has(n));
+    const allDone = !cat && LOADED_SHARDS.size >= MANIFEST.shards.length;
     const scopeHint = pvOnly
       ? ' · 首屏预览 ' + pvNow.toLocaleString() + ' 条（完整库后台下载中，到齐自动刷新）'
       : (!cat && LOADED_SHARDS.size < MANIFEST.shards.length)
         ? ' · 已载 ' + LOADED_SHARDS.size + '/' + MANIFEST.shards.length + ' 分片'
           + (terms.length ? '（后台补全中，稍后自动扩展到全库）' : '（输入关键词或选类别以扩展）')
-        : (CURRENT_SCOPE ? ' · 当前库：' + CURRENT_SCOPE : '');
+        : allDone && terms.length
+          ? ' · <b style="color:#2a7">全库检索</b>（' + MANIFEST.shards.length + ' 片已全部载入）'
+          : (CURRENT_SCOPE ? ' · 当前库：' + CURRENT_SCOPE : '');
     _setStatus('匹配 <b>' + FILTERED.length.toLocaleString() + '</b> 条 · 用时 ' + dt + ' ms' + modeHint + scopeHint);
     render();
   } catch(e){
@@ -8162,7 +8188,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   document.getElementById('loading').style.display = 'none';
   document.getElementById('search').addEventListener('input', debounce(search, 180));
-  document.getElementById('catFilter').addEventListener('change', search);
+  document.getElementById('catFilter').addEventListener('change', () => {
+    USER_PICKED_CAT = true;   // 用户主动选库后, 关键词检索严格限定在该库, 不再自动跨全库
+    search();
+  });
   document.getElementById('sortField').addEventListener('change', onSortChange);
   document.getElementById('sortDir').addEventListener('change', onSortChange);
   // 产品代码: 点击卡片上的代码徽标即复制到剪贴板
