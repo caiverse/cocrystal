@@ -7435,11 +7435,16 @@ async function _fetchJsonGz(url, ms){
   if (!_canGunzip()) return _fetchT(url, ms);
   const gzUrl = url.replace(/(\.json)(\?.*)?$/, '.json.gz$2');
   if (gzUrl === url) return _fetchT(url, ms);
+  // ★ 2026-12-14: gz 请求原来没有 signal, 慢网挂死就永远停在 loading。
+  //   超时后回退未压缩原文(再走 _fetchT 的 ms 超时), 不再无限等待。
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
   try {
-    const g = await fetch(gzUrl, { cache: 'force-cache' });
+    const g = await fetch(gzUrl, { cache: 'force-cache', signal: ctl.signal });
     if (g.ok && g.body) return await _gunzipResponse(g);
     if (g.status !== 404 && g.status !== 403) return g;
   } catch(e){}
+  finally { clearTimeout(timer); }
   return _fetchT(url, ms);
 }
 async function _fetchShardWithRetry(name){
@@ -7658,7 +7663,7 @@ async function loadCategory(cat){
       const pv = PREVIEW_MANIFEST[pvShard];
       try {
         _setStatus('正在加载「' + cat + '」预览（' + (pv.n || 0).toLocaleString() + ' 条）…');
-        const pres = await _fetchJsonGz('data/preview/' + pv.file + '?v=' + pv.v, 20000);
+        const pres = await _fetchJsonGz('data/preview/' + pv.file + '?v=' + pv.v, 60000);
         if (pres.ok){
           const arr = await pres.json();
           if (_installPreview(pvShard, arr)){
@@ -7704,29 +7709,26 @@ function _staleIndexBanner(info){
 
 async function load(){
   const loadingText = document.getElementById('loading-text');
-  // 三份轻量元数据: manifest(17KB) + stats(58KB) + category_shards(62KB)
-  // ★ 2026-12-06: 这三个请求原来都没有超时, 任一挂住页面就永远停在"正在加载结构引擎…"。
-  try {
-    const mres = await _fetchT('data/products.manifest.json', 15000, null, 'no-cache');
-    if (mres.ok) MANIFEST = await mres.json();
-  } catch(e){ MANIFEST = null; }
-  try {
-    const sres = await _fetchT('data/stats.json', 15000, null, 'no-cache');
-    if (sres.ok) STATS_GLOBAL = await sres.json();
-  } catch(e){ STATS_GLOBAL = null; }
+  // 四份轻量元数据 (manifest 12KB + stats 21KB + category_shards 48KB + preview 37KB)。
+  // ★ 2026-12-14: 原来四个请求**串行**, 慢网实测合计 ~35s(单 category_shards 就 13s),
+  //   页面一直停在"正在加载结构引擎…"; 且超时只有 15s, category_shards 稍慢就超时 ⇒
+  //   CATMAP=null ⇒ legacy 回退去取线上不存在的 products.json ⇒ 整页加载失败。
+  //   改为 Promise.all 并行(总耗时 = 最慢那一个 ~13s), 超时放宽到 30s。
+  const _meta = async (u) => { try { const r = await _fetchT(u, 30000, null, 'no-cache'); return (r && r.ok) ? await r.json() : null; } catch(e){ return null; } };
+  const [mani, stat, catm, prev] = await Promise.all([
+    _meta('data/products.manifest.json'),
+    _meta('data/stats.json'),
+    _meta('data/category_shards.json'),
+    _meta('data/preview/manifest.json')
+  ]);
+  MANIFEST = mani;
+  STATS_GLOBAL = stat;
+  CATMAP = catm;
+  PREVIEW_MANIFEST = prev;
   LIBRARY_ORDER = (STATS_GLOBAL && Array.isArray(STATS_GLOBAL.library_order)) ? STATS_GLOBAL.library_order : [];
 
   // 无映射文件(旧部署)则回退: 一次性全量加载, 行为与旧版一致
   let legacy = false;
-  try {
-    const cres = await _fetchT('data/category_shards.json', 15000, null, 'no-cache');
-    if (cres.ok) CATMAP = await cres.json();
-  } catch(e){ CATMAP = null; }
-  // 首屏预览片清单(可选): 缺失或读不到就走原全量逻辑, 不影响功能
-  try {
-    const pres = await _fetchT('data/preview/manifest.json', 10000, null, 'no-cache');
-    if (pres.ok) PREVIEW_MANIFEST = await pres.json();
-  } catch(e){ PREVIEW_MANIFEST = null; }
   // 暴露给控制台排障(哪个库有预览片、分片怎么映射), 只读用途
   window.PREVIEW_MANIFEST = PREVIEW_MANIFEST;
   window.__CATMAP = CATMAP;
@@ -7748,15 +7750,10 @@ async function load(){
   ATOM_CNT = new Array(TOTAL_COUNT);
 
   if (legacy){
-    _setLoadingText('正在加载产物库数据…');
-    const res = await fetch('data/products.json');
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const records = await res.json();
-    TOTAL_COUNT = records.length;
-    DATA = records;
-    BLOBS = records.map(_buildBlob);
-    ATOM_CNT = records.map(_atomCount);
-    MANIFEST = { shards: [] };
+    // ★ 2026-12-14: 线上已无 products.json(全分片)。元数据 30s 仍读不到 = 网络故障,
+    //   不该再 fetch 一个必 404 的文件让整页失败。给出可操作的提示。
+    _setLoadingText('索引加载失败（网络过慢或不稳定），请刷新重试；反复失败请检查网络后强制刷新（Ctrl+F5）');
+    throw new Error('元数据索引读取失败（网络超时或不稳定）');
   } else {
     // 默认展示 library_order 的第一个类别
     const def = CATMAP.default && CATMAP.byCategory[CATMAP.default] ? CATMAP.default : LIBRARY_ORDER[0];
@@ -7769,7 +7766,7 @@ async function load(){
       const pv = PREVIEW_MANIFEST[pvShard];
       try {
         _setLoadingText(`正在加载「${def}」预览（${(pv.n || 0).toLocaleString()} 条）…`);
-        const pres = await _fetchJsonGz('data/preview/' + pv.file + '?v=' + pv.v, 20000);
+        const pres = await _fetchJsonGz('data/preview/' + pv.file + '?v=' + pv.v, 60000);
         if (!pres.ok) throw new Error('HTTP ' + pres.status);
         const arr = await pres.json();
         if (_installPreview(pvShard, arr)){
