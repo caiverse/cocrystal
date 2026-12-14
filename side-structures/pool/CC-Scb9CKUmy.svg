@@ -33,8 +33,8 @@ width='300px' height='240px' viewBox='0 0 300 240'>
 <path class='bond-11 atom-11 atom-12' d='M 100.7,95.3 L 104.4,90.2' style='fill:none;fill-rule:evenodd;stroke:#0000FF;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
 <path class='bond-11 atom-11 atom-12' d='M 104.4,90.2 L 108.1,85.2' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
 <path class='bond-12 atom-12 atom-13' d='M 107.0,81.9 L 101.3,64.3' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-13 atom-13 atom-14' d='M 101.3,64.3 L 99.0,57.1' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-13 atom-13 atom-14' d='M 99.0,57.1 L 96.6,49.9' style='fill:none;fill-rule:evenodd;stroke:#33CCCC;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
+<path class='bond-13 atom-13 atom-14' d='M 101.3,64.3 L 98.9,57.1' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
+<path class='bond-13 atom-13 atom-14' d='M 98.9,57.1 L 96.6,49.9' style='fill:none;fill-rule:evenodd;stroke:#33CCCC;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
 <path class='bond-14 atom-13 atom-15' d='M 101.3,64.3 L 93.3,62.6' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
 <path class='bond-14 atom-13 atom-15' d='M 93.3,62.6 L 85.3,60.9' style='fill:none;fill-rule:evenodd;stroke:#33CCCC;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
 <path class='bond-15 atom-13 atom-16' d='M 101.3,64.3 L 106.4,58.6' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
@@ -99,7 +99,7 @@ Q 177.1 21.9, 177.7 21.2
 Q 178.3 20.5, 179.5 20.5
 Q 180.6 20.5, 181.3 21.2
 Q 181.9 21.9, 181.9 23.1
-Q 181.9 24.4, 181.3 25.1
+Q 181.9 24.4, 181.2 25.1
 Q 180.6 25.9, 179.5 25.9
 Q 178.3 25.9, 177.7 25.1
 Q 177.1 24.4, 177.1 23.1
@@ -226,7 +226,7 @@ Q 140.1 115.6, 139.8 115.5
 Q 139.5 115.4, 139.3 115.1
 Q 139.2 114.8, 139.2 114.3
 Q 139.2 113.7, 139.6 113.3
-Q 140.1 112.8, 140.9 112.8
+Q 140.0 112.8, 140.9 112.8
 Q 141.5 112.8, 142.2 113.1
 L 142.1 113.7
 Q 141.4 113.4, 141.0 113.4

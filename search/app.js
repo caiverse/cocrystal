@@ -392,7 +392,33 @@ function _prpScoreBlk(blk){
       if (ono < 90) nitroPen += 400;
     }
   }
-  return 100*bondPen + 2*angMean + 20*overPen + crossPen + labelPen + nitroPen;
+  /* ★ 羰基 sp2 构型(2026-12-14): 与硝基同理, C=O 端基不该为了版式把键角压到 90°。
+   *   实测 9-(2,4-二氧嘧啶-5-基)八氢吖啶二酮: depictor 把尿嘧啶环羰基压成 89/120/151,
+   *   coordgen 是 117/120/123, 旧评分却选了 depictor。 */
+  let carbonylPen = 0;
+  if (nA <= 140){
+    const sl = k => ((P.atomLines[k]||'').trim().split(/\s+/)[3] || '');
+    const dbl = new Set();
+    for (const line of P.bondLines){
+      const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)/);
+      if (m && +m[3] === 2){ const a = +m[1]-1, b = +m[2]-1; dbl.add(a+'-'+b); dbl.add(b+'-'+a); }
+    }
+    for (let i = 0; i < nA; i++){
+      if (sl(i) !== 'C' || adj[i].length !== 3) continue;
+      const os = adj[i].filter(k => sl(k) === 'O' && adj[k].length === 1 && dbl.has(i+'-'+k));
+      if (os.length !== 1) continue;
+      const oth = adj[i].filter(k => k !== os[0]);
+      const v = k => [xy[k][0]-xy[i][0], xy[k][1]-xy[i][1]];
+      const a = v(oth[0]), b = v(oth[1]), c = v(os[0]);
+      const an = (u, w) => {
+        const l1 = Math.hypot(u[0],u[1])||1, l2 = Math.hypot(w[0],w[1])||1;
+        return Math.acos(Math.max(-1,Math.min(1,(u[0]*w[0]+u[1]*w[1])/(l1*l2))))*180/Math.PI;
+      };
+      const mn = Math.min(an(a,b), an(a,c), an(b,c));
+      if (mn < 100) carbonylPen += (100 - mn) * 25;
+    }
+  }
+  return 100*bondPen + 2*angMean + 20*overPen + crossPen + labelPen + nitroPen + carbonylPen;
 }
 /* 带字母标签的原子(O/N/S/卤素…)到**非键合键线段**的最近净空(单位: 中位键长)。
  * 与 _prpScoreBlk 的 labelPen 同一口径, 但只取最差的一处并额外带回原子/键编号,
@@ -5474,11 +5500,13 @@ function _prpShortenLongChains(blk, cap){
   const ordOf = (a, b) => ordMap.get(a+'-'+b) || ordMap.get(b+'-'+a) || 1;
   /* 环边: 5/6/7 元环上相邻的一对。环边一律不动(收短就毁环) */
   const ringBond = new Set();
+  const ringAtom = new Set();
   for (const t of [5, 6, 7]){
     let rs = []; try { rs = _prpFindRings(adj, nA, t); } catch(e){ rs = []; }
     for (const r of rs) for (let k = 0; k < t; k++){
       const a = r[k], b = r[(k+1)%t];
       ringBond.add(Math.min(a,b)+'-'+Math.max(a,b));
+      ringAtom.add(a);
     }
   }
   const medOf = q => {
@@ -5570,15 +5598,27 @@ function _prpShortenLongChains(blk, cap){
       if (tr >= wR) break;                              // 不比现状短就没有意义
       const tgt = tr * med;
       let found = null;
-      /* ★ 只允许 0 与 ±60: 60° 是六边形的等价位(挂接处键角不变), 其余角度等于
-       *   把挂接原子的键角改掉 —— 用户硬规则: 角度优先, 不许为收短牺牲角度。 */
-      for (const deg of [0, -60, 60]){
+      /* ★ 2026-12-14: 绕挂接原子 pa 转 ±60° 只在 pa 不是环原子时成立 —— pa 在环里时,
+       *   这 60° 改的是"环外键 ↔ 两根环键"的夹角(120/120 → 60/180), 联苯那族截图就是这么坏的。
+       *   环上的挂接键改用**绕连键轴镜像**: 保持挂接处角度不变, 只把取代基翻到另一侧腾地方。 */
+      const variants = ringAtom.has(pa) ? [[0,false],[0,true]] : [[0,false],[-60,false],[60,false]];
+      for (const [deg, mir] of variants){
         const th = deg*Math.PI/180, c0 = Math.cos(th), s0 = Math.sin(th);
         const q = xy.map(p => [p[0], p[1]]);
         if (deg){
           for (const a2 of S){
             const vx = xy[a2][0]-px, vy = xy[a2][1]-py;
             q[a2] = [px + c0*vx - s0*vy, py + s0*vx + c0*vy];
+          }
+        }
+        if (mir){
+          const mx = q[pb][0]-px, my = q[pb][1]-py, ml = Math.hypot(mx,my);
+          if (ml > 1e-9){
+            const hx = mx/ml, hy = my/ml;
+            for (const a2 of S){
+              const dx = q[a2][0]-px, dy = q[a2][1]-py, t = dx*hx + dy*hy;
+              q[a2] = [px - dx + 2*t*hx, py - dy + 2*t*hy];
+            }
           }
         }
         /* 沿当前 pa→pb 方向整体平移 S 到目标键长(内部几何不变) */
@@ -5869,6 +5909,10 @@ function _prpSquareRings(blk){
     const par = parentOf[child];
     if (par < 0) continue;
     if (ringFused.has(child)) continue;           // 稠合环由重建统一摆, 不许再转
+    /* ★ 2026-12-14: 本段的 6 个等价解按 60° 网格转, 只对六元环成立。五元/七元环的旋转
+     *   对称是 72°/51.4°, 按 60° 转会把 ipso 端外键角压成 72/180(溴呋喃/溴噻吩截图)。
+     *   非六元环端一律不转 —— 角度优先于相位方正。 */
+    if (rings[child].size !== 6) continue;
     const e = ringAdj[child].find(x => x.to === par);
     if (!e || e.L.order !== 1) continue;          // 双键连出去的环(少见)不转
     const ipso  = (e.L.i === child) ? e.L.a : e.L.b;   // 子环上的连接原子
@@ -6773,6 +6817,9 @@ function _prpSquareRings(blk){
       const own = rings.filter(R => R.ring.includes(u) && !R.ring.includes(v));
       if (!own.length) return null;
       own.sort((p, q) => q.ring.length - p.ring.length);
+      /* ★ 2026-12-14: D1c 的 30° 档只对六元环成立(60° 旋转对称)。五元环对称是 72°,
+       *   转 30/36° 会把 ipso 端 108/126/126 压成 72/108/180(溴呋喃/溴噻吩截图)。 */
+      if (own[0].ring.length !== 6) return null;
       const R = own[0];
       const ins = R.ring.filter(w => w !== u && adj[u].includes(w));
       if (ins.length !== 2) return null;
