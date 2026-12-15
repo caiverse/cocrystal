@@ -80,11 +80,12 @@ async function initRDKit(){
     RDKit = null;
   }
 }
-// ★ 2026-12-14: 立刻发起 WASM 请求(与 preload 衔接), 不等 DOMContentLoaded。
-//   RDKit_minimal.js 在 app.js 之前加载, 此处 initRDKitModule 已可用。
+// ★ 2026-12-15: 不再脚本顶部立刻下载 WASM。原来 preload + 顶部 kickRDKit 让 7MB wasm
+//   在 head 解析时就抢跑, 慢网上和 app.js/元数据/预览片争带宽, 首屏放行拖到 50+s。
+//   首屏放行不依赖 RDKit(卡片先显示"结构引擎加载中+分子式", 就绪后 render() 补画),
+//   故推迟到 DOMContentLoaded 里 await load() 首屏放行之后再 kick。
 let _rdkitInitStarted = false;
 function kickRDKit(){ if (!_rdkitInitStarted){ _rdkitInitStarted = true; initRDKit(); } }
-kickRDKit();
 
 /* ---------- 悬挂(末端)环"系链两侧夹角 = 90°+180°/n"(苯环即 120°/120°)规范化 ----------
  * 用户要求: 悬挂苯环系链左右两个角度必须是 120°。coordgen 有两类偏差, 分两道工序处理:
@@ -8268,7 +8269,6 @@ function setPageSize(n){
 
 /* ---------- 启动 ---------- */
 window.addEventListener('DOMContentLoaded', async () => {
-  kickRDKit();   // 兜底: 正常情况下 kickRDKit() 已在脚本顶部调用
   try{
     await load();
   }catch(e){
@@ -8277,6 +8277,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     return;
   }
   document.getElementById('loading').style.display = 'none';
+  // ★ 2026-12-15: 首屏已放行(卡片先显示分子式占位), 现在才开始下 7MB WASM,
+  //   不再和首屏必需资源争带宽。RDKit 就绪后 initRDKit 内 render() 补画结构式。
+  kickRDKit();
   document.getElementById('search').addEventListener('input', debounce(search, 180));
   document.getElementById('catFilter').addEventListener('change', () => {
     USER_PICKED_CAT = true;   // 用户主动选库后, 关键词检索严格限定在该库, 不再自动跨全库

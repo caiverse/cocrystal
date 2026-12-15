@@ -17,10 +17,10 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css?v=20261215a">
-<!-- ★ 2026-12-14: RDKit WASM 7.1MB 在慢网要 30+s。原来要等 body 末尾脚本 + DOMContentLoaded
-     才开始下载，用户干等"结构引擎加载中…"。preload 让浏览器解析到 head 就拉取，
-     与元数据/预览片并行；URL 必须与 app.js locateFile 完全一致(含 ?v=)才能命中预取。 -->
-<link rel="preload" as="fetch" href="lib/rdkit/RDKit_minimal.wasm?v=2">
+<!-- ★ 2026-12-15: 撤销 WASM preload。原设计让 7MB wasm 在 head 解析时就抢跑下载,
+     慢网上和 app.js(165KB gzip)+4份元数据(128KB)+预览片(114KB)争带宽, 首屏放行被拖到 50+s。
+     实测首屏放行**不依赖** wasm: 卡片先用"结构引擎加载中+分子式"占位, wasm 就绪后自动补画。
+     改为首屏放行后再下载(见 app.js DOMContentLoaded 中 kickRDKit), 让首屏必需资源独享带宽。 -->
 <!-- 全站访问量统计：本页只计数，数字显示在首页页脚 -->
 <!-- ★ 2026-12-06: 这里**不能**用 <script defer src>。该域名走 Cloudflare，国内无代理实测
      33 秒 ERR_TIMED_OUT；defer 会阻塞 DOMContentLoaded，而本站启动（app.js）挂在
@@ -55,8 +55,8 @@
   var iv = setInterval(function(){
     if (!el) return;
     var s = Math.floor((Date.now() - t0) / 1000);
-    el.textContent = '正在加载结构引擎与产物数据… ' + s + 's'
-      + (s >= 15 ? '（首次打开需下载结构引擎，网络较慢请稍候）' : '');
+    el.textContent = '正在加载产物数据… ' + s + 's'
+      + (s >= 15 ? '（网络较慢，请稍候）' : '');
   }, 1000);
 })();
 </script>
