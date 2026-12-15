@@ -1,6 +1,6 @@
 {
  "count": 10335461,
- "default": "胺取代二甲基吖啶二酮",
+ "default": "N-芳基-3,3,6,6-四甲基八氢吖啶-1,8-二酮",
  "shardOrder": [
   "products.0.json",
   "products.1.json",
