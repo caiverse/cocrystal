@@ -17,10 +17,11 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css?v=20261215a">
-<!-- ★ 2026-12-15: 撤销 WASM preload。原设计让 7MB wasm 在 head 解析时就抢跑下载,
-     慢网上和 app.js(165KB gzip)+4份元数据(128KB)+预览片(114KB)争带宽, 首屏放行被拖到 50+s。
-     实测首屏放行**不依赖** wasm: 卡片先用"结构引擎加载中+分子式"占位, wasm 就绪后自动补画。
-     改为首屏放行后再下载(见 app.js DOMContentLoaded 中 kickRDKit), 让首屏必需资源独享带宽。 -->
+<!-- ★ 2026-12-15e: 恢复 WASM preload。曾试过撤销+首屏放行后才下载, 结果 Edge(有缓存)快,
+     但其他浏览器首次访问要现下 7MB 且被改成串行 => 图几分钟出不来(用户实测)。
+     现 app.js 已拆分瘦到 53KB, wasm 并行下载不再拖慢首屏, 故恢复 preload 让各浏览器
+     都在 head 解析时就并行拉取。URL 必须与 app.js locateFile 完全一致(含 ?v=2)才命中预取。 -->
+<link rel="preload" as="fetch" crossorigin href="lib/rdkit/RDKit_minimal.wasm?v=2">
 <!-- 全站访问量统计：本页只计数，数字显示在首页页脚 -->
 <!-- ★ 2026-12-06: 这里**不能**用 <script defer src>。该域名走 Cloudflare，国内无代理实测
      33 秒 ERR_TIMED_OUT；defer 会阻塞 DOMContentLoaded，而本站启动（app.js）挂在
@@ -154,8 +155,8 @@
 <!-- ★ 2026-12-15: app.js 从 469KB 瘦到 53KB(只留首屏/检索逻辑), 416KB 渲染器拆到 render.js。
      render.js 用 defer 后台并行下载, 不阻塞 DOMContentLoaded; app.js 里的兜底 molToSVG
      先返回 null 让卡片显示占位, render.js 加载完覆盖它并自动 render() 补画结构式。 -->
-<script src="app.js?v=20261215d"></script>
-<script src="render.js?v=20261215d" async></script>
+<script src="app.js?v=20261215f"></script>
+<script src="render.js?v=20261215f" async></script>
 <script src="structsearch.js?v=20261214f"></script>
 <script>
 // 产物库统计：运行时读取 data/stats.json + data/products.manifest.json，改库后自动更新

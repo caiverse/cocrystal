@@ -86,6 +86,10 @@ async function initRDKit(){
 //   故推迟到 DOMContentLoaded 里 await load() 首屏放行之后再 kick。
 let _rdkitInitStarted = false;
 function kickRDKit(){ if (!_rdkitInitStarted){ _rdkitInitStarted = true; initRDKit(); } }
+// ★ 2026-12-15e: 恢复脚本顶部立即初始化, 与 preload 衔接并行下载 wasm。
+//   app.js 已瘦到 53KB, wasm 并行不再拖慢首屏; 撤销版导致非 Edge 浏览器图几分钟出不来。
+//   放行后那处 kickRDKit() 保留作幂等兜底(_rdkitInitStarted 防重复)。
+kickRDKit();
 
 
 /* 兜底: render.js(416KB渲染器)后台异步加载, 未就绪前 molToSVG 不存在。
@@ -907,12 +911,15 @@ function drawStructures(slice){
     const node = nodes[k];
     if (!node) return;
     const r = DATA[idx];
-    if (r.s && RDKit && typeof molToSVG === 'function'){
+    // ★ 2026-12-15f: molToSVG 可能是 app.js 的兜底(__stub=true, render.js 416KB 还没下完),
+    //   也可能是真身。兜底或 RDKit 未就绪都必须显示"加载中", 不能误报"渲染失败"——
+    //   之前兜底也算 function, RDKit 一就绪就走真渲染分支返回 null => 满屏"结构渲染失败"。
+    const stub = typeof molToSVG === 'function' && molToSVG.__stub;
+    if (r.s && RDKit && typeof molToSVG === 'function' && !stub){
       const svg = molToSVG(r.s);
       node.innerHTML = svg ? svg : `<div class="noimg">结构渲染失败<br>${fmtFormula(r.f||'')}</div>`;
-    } else if (r.s && !RDKit){
-      // ★ 2026-12-14: WASM 慢网要 30+s, 别留 24 个空白"加载中"。先给分子式/名称,
-      //   RDKit 就绪后 initRDKit 会 render() 一次性补画结构式。
+    } else if (r.s && (!RDKit || stub)){
+      // WASM / render.js 任一未就绪: 先给分子式/名称, 就绪后自动 render() 补画。
       node.innerHTML = `<div class="noimg struct-pending">结构引擎加载中…<br><b>${fmtFormula(r.f||'')}</b></div>`;
     } else {
       node.innerHTML = `<div class="noimg">源数据无 SMILES<br>分子式：${fmtFormula(r.f||'—')}</div>`;
