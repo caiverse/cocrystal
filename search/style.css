@@ -103,6 +103,9 @@ select{
 .pager .pgsize-wrap{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted)}
 .pager select.pgsize{border:1px solid var(--border);background:#fff;color:var(--text);border-radius:8px;padding:6px 8px;font-size:13px;cursor:pointer}
 .pager select.pgsize:hover{border-color:var(--primary)}
+.pager input.pgnum{border:1px solid var(--border);background:#fff;color:var(--text);border-radius:8px;padding:6px 8px;font-size:13px;width:62px;text-align:center;-moz-appearance:textfield}
+.pager input.pgnum::-webkit-inner-spin-button,.pager input.pgnum::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.pager input.pgnum:hover,.pager input.pgnum:focus{border-color:var(--primary);outline:none}
 .loading{
   position:fixed;inset:0;background:rgba(238,241,246,.85);display:flex;align-items:center;
   justify-content:center;flex-direction:column;gap:14px;z-index:50;font-size:14px;color:var(--muted);

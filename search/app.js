@@ -8209,18 +8209,47 @@ function renderPager(pages, start, end, total){
   const pager = document.getElementById('pager');
   const sizes = [24, 50, 100, 200, 500];
   const selOpts = sizes.map(v =>
-    `<option value="${v}"${v === PER_PAGE ? ' selected' : ''}>${v}</option>`).join('');
-  let html = `<span class="pgsize-wrap">每页 <select id="pageSize" class="pgsize">${selOpts}</select> 条</span>`;
+    `<option value="${v}"${sizes.includes(PER_PAGE) && v === PER_PAGE ? ' selected' : ''}>${v}</option>`).join('');
+  // 下拉给常用档，输入框收任意值（两者互通：选了档就同步进输入框，手填后下拉显示空档）
+  let html = `<span class="pgsize-wrap">每页 `;
+  html += `<select id="pageSize" class="pgsize"><option value=""${sizes.includes(PER_PAGE)?'':' selected'}>自定义</option>${selOpts}</select>`;
+  html += `<input id="pageSizeNum" class="pgnum" type="number" min="1" max="5000" step="1" value="${PER_PAGE}" aria-label="每页条数"> 条</span>`;
   html += `<button id="prev"${page<=0?' disabled':''}>上一页</button>`;
-  html += `<span class="pginfo">第 ${page+1} / ${pages} 页 · 显示 ${start+1}-${end} / ${total.toLocaleString()}</span>`;
+  html += `<span class="pginfo">第 <input id="pageNum" class="pgnum" type="number" min="1" max="${pages}" step="1" value="${page+1}" aria-label="跳到第几页"> / ${pages} 页 · 显示 ${start+1}-${end} / ${total.toLocaleString()}</span>`;
   html += `<button id="next"${page>=pages-1?' disabled':''}>下一页</button>`;
   pager.innerHTML = html;
+  // 每页：下拉选档
   const ps = document.getElementById('pageSize');
-  if (ps) ps.onchange = () => { PER_PAGE = parseInt(ps.value, 10) || 24; page = 0; render(); };
+  if (ps) ps.onchange = () => {
+    if (!ps.value) return;                       // “自定义”不改变条数
+    setPageSize(parseInt(ps.value, 10));
+  };
+  // 每页：手填数字（回车或失焦都生效）
+  const psn = document.getElementById('pageSizeNum');
+  if (psn){
+    psn.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); psn.blur(); } };
+    psn.onchange = () => setPageSize(parseInt(psn.value, 10));
+  }
+  // 跳页：输入页码（回车或失焦都生效）
+  const pn = document.getElementById('pageNum');
+  if (pn){
+    pn.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); pn.blur(); } };
+    pn.onchange = () => {
+      const n = parseInt(pn.value, 10);
+      if (!Number.isFinite(n) || n < 1 || n > pages){ pn.value = page + 1; return; }
+      if (n - 1 === page) return;
+      page = n - 1; render(); window.scrollTo({top:0,behavior:'smooth'});
+    };
+  }
   const prev = document.getElementById('prev');
   const next = document.getElementById('next');
   if (prev && page > 0) prev.onclick = () => { page--; render(); window.scrollTo({top:0,behavior:'smooth'}); };
   if (next && page < pages-1) next.onclick = () => { page++; render(); window.scrollTo({top:0,behavior:'smooth'}); };
+}
+function setPageSize(n){
+  if (!Number.isFinite(n) || n < 1) return;
+  PER_PAGE = Math.min(5000, Math.ceil(n));   // 上限 5000，防一次渲染过多卡片卡死
+  page = 0; render();
 }
 
 /* ---------- 启动 ---------- */
