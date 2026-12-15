@@ -61,6 +61,8 @@ select{
   height:200px;display:flex;align-items:center;justify-content:center;overflow:hidden;
 }
 .struct svg{max-width:100%;max-height:100%}
+/* 首屏预渲染静态 SVG: 与实时 svg 同口径, 等比装箱不溢出卡片 */
+.struct img.struct-static{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
 .struct .noimg{color:var(--muted);font-size:12px;text-align:center;padding:10px}
 .cname{font-weight:600;font-size:15px;line-height:1.35;word-break:break-word}
 .ename{font-style:normal;color:#6b7280;font-size:12.5px;margin:1px 0 6px;word-break:break-word}

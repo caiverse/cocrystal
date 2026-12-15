@@ -32,6 +32,9 @@ window.ensureAllLoaded = null;    // 供 structsearch.js 在结构检索前调�
  * 完整分片在后台静默加载, 到齐后无缝替换并自动重搜一次。
  * ★ 预览片绝不进 LOADED_SHARDS —— 它不是"已加载完整分片", 否则选库校验/条数对账全错。 */
 let PREVIEW_MANIFEST = null;      // data/preview/manifest.json
+// 首屏静态结构式: code -> "data/preview/svg/<code>.svg?v=<指纹前8>" 的映射。
+// 由 gen_firstscreen_svg.js 生成; 加载失败则回退 wasm 实时渲染, 不影响功能。
+let STATIC_SVG = null;
 let PREVIEW_LOADED = {};          // 分片名 -> 预览已装条数
 let INFLIGHT_SHARDS = new Set();  // 后台正在加载的分片名(用户要求精确结果时需等待)
 let FULL_READY = null;            // 首屏完整分片加载 Promise
@@ -577,7 +580,24 @@ async function load(){
       }, 1000);
       try {
         _setLoadingText(`正在加载「${def}」预览（${(pv.n || 0).toLocaleString()} 条）…`);
+        // ★ 2026-12-15: 静态 SVG 清单(~1KB)与预览片并行拉, 不增加串行等待。
+        //   首屏 24 张卡片直接贴预渲染图, 不等 wasm/渲染器下载。
+        const staticP = (async () => {
+          try {
+            const r = await _fetchT('data/preview/svg/manifest.json', 15000, null, 'no-cache');
+            if (r && r.ok){
+              const m = await r.json();
+              if (m && m.items && m.renderSha1){
+                const v = m.renderSha1.slice(0, 8);
+                const map = {};
+                m.items.forEach(it => { map[it.code] = 'data/preview/svg/' + it.file + '?v=' + v; });
+                STATIC_SVG = map;
+              }
+            }
+          } catch(e){ /* 清单拿不到就回退 wasm 实时渲染 */ }
+        })();
         const pres = await _fetchJsonGz('data/preview/' + pv.file + '?v=' + pv.v, 60000);
+        await staticP;
         if (!pres.ok) throw new Error('HTTP ' + pres.status);
         const arr = await pres.json();
         clearInterval(hint);
@@ -914,6 +934,13 @@ function drawStructures(slice){
     // ★ 2026-12-15f: molToSVG 可能是 app.js 的兜底(__stub=true, render.js 416KB 还没下完),
     //   也可能是真身。兜底或 RDKit 未就绪都必须显示"加载中", 不能误报"渲染失败"——
     //   之前兜底也算 function, RDKit 一就绪就走真渲染分支返回 null => 满屏"结构渲染失败"。
+    // ★ 2026-12-15: 首屏 24 张若有预渲染静态 SVG, 直接 <img> 贴出, 完全不等 wasm/渲染器。
+    //   清单未加载/该 code 不在清单里/加载失败 -> 继续走下面的实时渲染路径。
+    const staticSrc = STATIC_SVG && STATIC_SVG[r.code];
+    if (staticSrc){
+      node.innerHTML = `<img class="struct-static" src="${staticSrc}" alt="${(r.n||'').replace(/"/g,'&quot;')}">`;
+      return;
+    }
     const stub = typeof molToSVG === 'function' && molToSVG.__stub;
     if (r.s && RDKit && typeof molToSVG === 'function' && !stub){
       const svg = molToSVG(r.s);

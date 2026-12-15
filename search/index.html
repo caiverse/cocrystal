@@ -16,7 +16,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css?v=20261215a">
+<link rel="stylesheet" href="style.css?v=20261215b">
 <!-- ★ 2026-12-15e: 恢复 WASM preload。曾试过撤销+首屏放行后才下载, 结果 Edge(有缓存)快,
      但其他浏览器首次访问要现下 7MB 且被改成串行 => 图几分钟出不来(用户实测)。
      现 app.js 已拆分瘦到 53KB, wasm 并行下载不再拖慢首屏, 故恢复 preload 让各浏览器
@@ -155,8 +155,8 @@
 <!-- ★ 2026-12-15: app.js 从 469KB 瘦到 53KB(只留首屏/检索逻辑), 416KB 渲染器拆到 render.js。
      render.js 用 defer 后台并行下载, 不阻塞 DOMContentLoaded; app.js 里的兜底 molToSVG
      先返回 null 让卡片显示占位, render.js 加载完覆盖它并自动 render() 补画结构式。 -->
-<script src="app.js?v=20261215f"></script>
-<script src="render.js?v=20261215f" async></script>
+<script src="app.js?v=20261215g"></script>
+<script src="render.js?v=20261215g" async></script>
 <script src="structsearch.js?v=20261214f"></script>
 <script>
 // 产物库统计：运行时读取 data/stats.json + data/products.manifest.json，改库后自动更新

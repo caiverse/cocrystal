@@ -527,6 +527,33 @@ def main():
     else:
         print('\n[渲染器回归] 渲染器未改动，跳过（分片闸门已覆盖）')
 
+    # ---- 首屏静态 SVG 一致性（2026-12-15 起强制）----
+    # 首屏 24 张预渲染 SVG 由 gen_firstscreen_svg.js 用 render.js 生成。渲染器一改,
+    # 静态图必须重生成, 否则首屏图面与实时渲染不一致。用 manifest.renderSha1 校验:
+    # 该指纹是生成时的 render.js sha1(CRLF 归一, 与 gen_firstscreen_svg.js 同口径)。
+    import hashlib as _hl
+    rjs = os.path.join(REPO, 'search', 'render.js')
+    smf = os.path.join(DATA, 'preview', 'svg', 'manifest.json')
+    if os.path.exists(rjs) and os.path.exists(smf):
+        try:
+            _r = open(rjs, 'rb').read().replace(b'\r\n', b'\n').replace(b'\r', b'\n')
+            cur = _hl.sha1(_r).hexdigest()
+            mf = json.load(open(smf, encoding='utf-8'))
+            want = mf.get('renderSha1') or ''
+            n_svg = len([f for f in os.listdir(os.path.dirname(smf)) if f.endswith('.svg')])
+            n_want = int(mf.get('count') or 0)
+            if cur != want:
+                fails.append('首屏静态 SVG 过期: render.js 指纹 %s != 清单 %s，须重跑 gen_firstscreen_svg.js'
+                             % (cur[:12], want[:12]))
+            elif n_svg != n_want:
+                fails.append('首屏静态 SVG 文件数 %d != 清单 count %d' % (n_svg, n_want))
+            else:
+                print('\n[首屏静态 SVG] 一致: %d 张, 渲染器指纹 %s' % (n_svg, cur[:12]))
+        except Exception as e:
+            fails.append('首屏静态 SVG 一致性校验失败: %s' % e)
+    elif os.path.exists(rjs):
+        fails.append('缺 search/data/preview/svg/manifest.json，首屏静态 SVG 未生成')
+
     # ---- 新库上线闸门（2026-11-28 起强制）----
     # 用户要求: 后续新上的库一律统一展示规范(CCDC 文案、卡片隐藏内部断言字段)。
     # 数据侧由 library_release_check.py 保证: 三处计数/分片索引/CCD 文案/code 唯一;
