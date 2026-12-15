@@ -522,10 +522,23 @@ globalThis.window = globalThis;
 globalThis.addEventListener = () => {};
 window.addEventListener = () => {};
 window.document = { getElementById: () => null, createElement: () => ({ style: {} }), addEventListener: () => {} };
+/* ★ 2026-12-15: 渲染器已从 app.js 拆到 render.js(416KB)。闸门兼容两版:
+ *   ① HEAD 旧版 app.js 自带真实 molToSVG -> 只 eval app.js 即可(回归对照用);
+ *   ② 新版 app.js 只有带 __stub 标记的兜底 -> 再 eval 同目录 render.js 覆盖。
+ *   这样审计把 HEAD 旧 app.js 写到 .git/app_gate_head.js 回归时不会因缺 render.js 失败。 */
 let src = fs.readFileSync(APPJS, 'utf8').replace(/'use strict';/, '');
 src += '\n;globalThis.__setRDKit=(m)=>{RDKit=m;};';
 (0, eval)(src);
-if (typeof molToSVG !== 'function'){ console.error('FATAL: molToSVG 未加载 (' + APPJS + ')'); process.exit(2); }
+const NEED_RENDER = (typeof molToSVG !== 'function') || !!molToSVG.__stub;
+if (NEED_RENDER){
+  const RENDERJS = argVal('--renderjs', path.join(SEARCH, 'render.js'));
+  let rsrc = fs.readFileSync(RENDERJS, 'utf8').replace(/'use strict';/, '');
+  // render.js 单独 eval, 其 `RDKit` 引用指向本 eval 作用域, 与 app.js 的那份不共享。
+  // 追加 setter 让闸门注入的 RDKit 同时写进 render.js 作用域。
+  rsrc += '\n;globalThis.__setRenderRDKit=(m)=>{RDKit=m;};';
+  (0, eval)(rsrc);
+}
+if (typeof molToSVG !== 'function' || !!molToSVG.__stub){ console.error('FATAL: molToSVG 未加载 (' + APPJS + ')'); process.exit(2); }
 
 /* ---------- 渲染器指纹自证 ----------
  * 2026-12-07d: 这天连着两次「审的不是要上线的那版渲染器」——
@@ -542,15 +555,22 @@ function _norm(b){
   return Buffer.from(String(b).replace(/\r\n/g, '\n').replace(/\r/g, '\n'), 'utf8');
 }
 function _sha1(b){ return crypto.createHash('sha1').update(_norm(b)).digest('hex'); }
-const APP_SHA = _sha1(fs.readFileSync(APPJS, 'utf8'));
+/* 2026-12-15: 渲染器真身在 render.js, 指纹取"实际被 eval 的那份渲染器源码"。
+ *   旧版 app.js 自带 molToSVG -> 指纹=app.js; 新版 -> 指纹=render.js。
+ *   HEAD 对比也读 HEAD:search/render.js(不存在则退回 app.js), 保持回归对照有效。 */
+const FINGERPRINT_FILE = NEED_RENDER ? path.join(SEARCH, 'render.js') : APPJS;
+const APP_SHA = _sha1(fs.readFileSync(FINGERPRINT_FILE, 'utf8'));
 let HEAD_SHA = null;
 try {
-  const g = require('child_process').execSync('git show HEAD:search/app.js',
-    { cwd: ROOT, maxBuffer: 1 << 28 }).toString('utf8');
+  let g = '';
+  try { g = require('child_process').execSync('git show HEAD:search/render.js',
+    { cwd: ROOT, maxBuffer: 1 << 28 }).toString('utf8'); }
+  catch(e){ g = require('child_process').execSync('git show HEAD:search/app.js',
+    { cwd: ROOT, maxBuffer: 1 << 28 }).toString('utf8'); }
   HEAD_SHA = _sha1(g);
 } catch (e){ HEAD_SHA = null; }
 const APP_IS_HEAD = !!HEAD_SHA && APP_SHA === HEAD_SHA;
-console.log('渲染器指纹: ' + path.basename(APPJS) + ' sha1=' + APP_SHA.slice(0, 12)
+console.log('渲染器指纹: ' + path.basename(FINGERPRINT_FILE) + ' sha1=' + APP_SHA.slice(0, 12)
   + '  HEAD=' + (HEAD_SHA ? HEAD_SHA.slice(0, 12) : '(读不到)')
   + '  ' + (APP_IS_HEAD ? '✓ 与 HEAD 一致' : '⚠ 与 HEAD 不一致'));
 if (!APP_IS_HEAD){
@@ -564,7 +584,9 @@ if (!APP_IS_HEAD){
 
 const init = require(path.join(SEARCH, 'lib/rdkit/RDKit_minimal.js')).default;
 init({ locateFile: f => path.join(SEARCH, 'lib/rdkit', f) }).then(mod => {
-  globalThis.__setRDKit(mod); mod.prefer_coordgen(true);
+  globalThis.__setRDKit(mod);
+  if (globalThis.__setRenderRDKit) globalThis.__setRenderRDKit(mod);
+  mod.prefer_coordgen(true);
   const rows = [];
   let totN = 0, totR = 0, totFail = 0;
   const bad = [];

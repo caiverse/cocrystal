@@ -451,7 +451,7 @@ def main():
     #   推送日志里清清楚楚写着「待审分片: (无改动)」。
     #   规则: search/app.js 或 render_gate.js 有任何改动(未推送提交 / 工作区), 必须过
     #   固定回归集 search/data/render_regress.json(缺陷集357 + 跨库529 + 侧栏代表池300)。
-    render_files = ('search/app.js', 'render_gate.js')
+    render_files = ('search/app.js', 'search/render.js', 'render_gate.js')
     base_ref = None
     for cand in ('origin/main', 'HEAD^'):
         if _git('rev-parse', '--verify', '--quiet', cand):
@@ -470,9 +470,15 @@ def main():
         # ★ 必须在这里**当场从 HEAD 重写** .git/app_gate_head.js, 不能复用上面分片闸门写的那份:
         #   只改渲染器、不动分片时, 分片闸门整段不执行 ⇒ 那份是上次审计留下的旧快照,
         #   拿它判口径等于审了个历史版本(记忆里已有此坑: "别拿旧副本判口径")。
+        # ★ 2026-12-15 渲染器拆分后, 真身在 search/render.js。回归必须审"要推的那份渲染器":
+        #   新结构(app.js 只含兜底 + render.js 真身) -> 直接审工作区两文件, 不再拿 HEAD 旧版
+        #   app.js(自带旧渲染器)当要推版本。旧结构(HEAD 无 render.js) -> 维持原 HEAD 快照逻辑。
         appjs = os.path.join(REPO, 'search', 'app.js')
+        wip_render = os.path.exists(os.path.join(REPO, 'search', 'render.js'))
+        # 只要工作区有 render.js, 要推的渲染器真身就是它 -> 审工作区(本次首引入 render.js 也走这条)
+        new_structure = wip_render
         head_src = _git('show', 'HEAD:search/app.js')
-        if head_src:
+        if head_src and not new_structure:
             try:
                 appjs = os.path.join(GIT_DIR, 'app_gate_head.js')
                 with open(appjs, 'w', encoding='utf-8', newline='\n') as f:

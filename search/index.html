@@ -151,7 +151,11 @@
 <script src="lib/rdkit/RDKit_minimal.js"></script>
 <!-- 版本号强制破缓存: 改了 JS 必须升 v 号, 否则用户仍拿浏览器缓存旧版 -->
 <script src="../quote-store.js?v=1"></script>
-<script src="app.js?v=20261215c"></script>
+<!-- ★ 2026-12-15: app.js 从 469KB 瘦到 53KB(只留首屏/检索逻辑), 416KB 渲染器拆到 render.js。
+     render.js 用 defer 后台并行下载, 不阻塞 DOMContentLoaded; app.js 里的兜底 molToSVG
+     先返回 null 让卡片显示占位, render.js 加载完覆盖它并自动 render() 补画结构式。 -->
+<script src="app.js?v=20261215d"></script>
+<script src="render.js?v=20261215d" async></script>
 <script src="structsearch.js?v=20261214f"></script>
 <script>
 // 产物库统计：运行时读取 data/stats.json + data/products.manifest.json，改库后自动更新
