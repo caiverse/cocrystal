@@ -44,6 +44,22 @@
   <div class="spinner"></div>
   <div id="loading-text">正在加载结构引擎与产物数据…</div>
 </div>
+<!-- ★ 2026-12-15: app.js 469KB 在慢网要下 26s, 之前这段空窗 loading 文本写死不动,
+     用户以为死机。这里用纯内联脚本从页面解析起就每秒报已等待秒数; app.js 第一次
+     _setLoadingText 调用时通过 __bootHintStop 停掉, 之后交给 app.js 自己的进度提示。 -->
+<script>
+(function(){
+  var el = document.getElementById('loading-text');
+  var t0 = Date.now();
+  window.__bootHintStop = function(){ clearInterval(iv); window.__bootHintStop = null; };
+  var iv = setInterval(function(){
+    if (!el) return;
+    var s = Math.floor((Date.now() - t0) / 1000);
+    el.textContent = '正在加载结构引擎与产物数据… ' + s + 's'
+      + (s >= 15 ? '（首次打开需下载结构引擎，网络较慢请稍候）' : '');
+  }, 1000);
+})();
+</script>
 
 <header>
   <div class="title-row">
@@ -135,7 +151,7 @@
 <script src="lib/rdkit/RDKit_minimal.js"></script>
 <!-- 版本号强制破缓存: 改了 JS 必须升 v 号, 否则用户仍拿浏览器缓存旧版 -->
 <script src="../quote-store.js?v=1"></script>
-<script src="app.js?v=20261215a"></script>
+<script src="app.js?v=20261215b"></script>
 <script src="structsearch.js?v=20261214f"></script>
 <script>
 // 产物库统计：运行时读取 data/stats.json + data/products.manifest.json，改库后自动更新

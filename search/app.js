@@ -7369,7 +7369,7 @@ function _atomCount(r){
   while ((m = re.exec(f)) !== null){ if (m[1] === 'H') continue; s += (m[2] ? parseInt(m[2], 10) : 1); }
   return s;
 }
-function _setLoadingText(t){ const el = document.getElementById('loading-text'); if (el) el.textContent = t; }
+function _setLoadingText(t){ if (window.__bootHintStop) window.__bootHintStop(); const el = document.getElementById('loading-text'); if (el) el.textContent = t; }
 function _setStatus(html){ const el = document.getElementById('status'); if (el) el.innerHTML = html; }
 function _updateMeta(){
   const el = document.getElementById('meta');
@@ -7510,12 +7510,17 @@ async function _fetchJsonGz(url, ms){
   // ★ 2026-12-14: gz 请求原来没有 signal, 慢网挂死就永远停在 loading。
   //   超时后回退未压缩原文(再走 _fetchT 的 ms 超时), 不再无限等待。
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), ms);
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, ms);
   try {
     const g = await fetch(gzUrl, { cache: 'force-cache', signal: ctl.signal });
     if (g.ok && g.body) return await _gunzipResponse(g);
     if (g.status !== 404 && g.status !== 403) return g;
-  } catch(e){}
+  } catch(e){
+    // ★ 超时就不再回退裸 .json: 线上只有 .gz, 回退必 404, 等于白等一个 ms 超时。
+    //   直接抛给上层(预览→全量加载 / 分片→重试), 别让用户多等一轮。
+    if (timedOut) throw new Error('TIMEOUT');
+  }
   finally { clearTimeout(timer); }
   return _fetchT(url, ms);
 }
@@ -7836,11 +7841,19 @@ async function load(){
     const pvShard = (CATMAP.byCategory[def] || []).find(n => PREVIEW_MANIFEST && PREVIEW_MANIFEST[n]);
     if (pvShard){
       const pv = PREVIEW_MANIFEST[pvShard];
+      // ★ 慢网可感知: 预览下载期间每秒刷新已等待秒数, 不让用户以为死机。
+      const tStart = Date.now();
+      const hint = setInterval(() => {
+        const s = Math.floor((Date.now() - tStart) / 1000);
+        _setLoadingText(`正在加载「${def}」预览（${(pv.n || 0).toLocaleString()} 条）… ${s}s`
+          + (s >= 8 ? '（网络较慢，请稍候）' : ''));
+      }, 1000);
       try {
         _setLoadingText(`正在加载「${def}」预览（${(pv.n || 0).toLocaleString()} 条）…`);
         const pres = await _fetchJsonGz('data/preview/' + pv.file + '?v=' + pv.v, 60000);
         if (!pres.ok) throw new Error('HTTP ' + pres.status);
         const arr = await pres.json();
+        clearInterval(hint);
         if (_installPreview(pvShard, arr)){
           _buildCatFilter();
           _updateMeta();
@@ -7850,6 +7863,7 @@ async function load(){
         }
         throw new Error('预览片装了 0 条');
       } catch(e){
+        clearInterval(hint);
         console.warn('[检索] 预览片不可用, 回退全量加载:', e && e.message);
         delete PREVIEW_MANIFEST[pvShard];
       }
