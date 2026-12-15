@@ -1254,7 +1254,7 @@
    "products.2.json",
    "products.3.json"
   ],
-  "其它杂环与缩合": [
+  "喹啉基吡唑啉（缩合产物）": [
    "products.4.json",
    "products.5.json",
    "products.6.json",
@@ -1529,10 +1529,10 @@
    "products.203.json",
    "products.204.json"
   ],
-  "喹唑啉-4(3H)-酮-邻氨基苯甲酰胺": [
+  "2-芳基喹唑啉-4(3H)-酮": [
    "products.205.json"
   ],
-  "香豆素及稠合吡啶二酮": [
+  "香豆素并[3,2-b]吡唑并[3,4-b]吡啶-2-酮": [
    "products.206.json",
    "products.207.json",
    "products.208.json",
@@ -1563,11 +1563,11 @@
   "药物胺亚芳基席夫碱": [
    "products.232.json"
   ],
-  "DHP-新型地平类似物": [
+  "N-未取代-1,4-二氢吡啶-3,5-二甲酸酯": [
    "products.233.json",
    "products.234.json"
   ],
-  "DHP-氨乙基二氢吡啶甲酰胺": [
+  "4-氧代-1,4-二氢吡啶-3-甲酰胺（6-氨乙基）": [
    "products.235.json"
   ],
   "1,2,4-三唑": [
@@ -1600,62 +1600,62 @@
    "products.252.json",
    "products.253.json"
   ],
-  "二氢吡喃-水解地平": [
+  "4H-吡喃-3,5-二酰基（水解产物）": [
    "products.254.json"
   ],
-  "DHP衍生母核": [
+  "9-芳基-3,3,6,6-四甲基八氢吖啶-1,8-二酮（N-未取代）": [
    "products.255.json"
   ],
-  "胺取代5-苯基二酮酯二氢喹啉": [
+  "N-芳基-7-苯基-5-氧代-1,4-二氢喹啉-3-羧酸乙酯": [
    "products.256.json",
    "products.257.json",
    "products.258.json"
   ],
-  "胺取代5-苯基吖啶二酮": [
+  "N-芳基-3,6-二苯基八氢吖啶-1,8-二酮": [
    "products.259.json",
    "products.260.json",
    "products.261.json"
   ],
-  "胺取代5-甲基二酮酯二氢喹啉": [
+  "N-芳基-2,7-二甲基-5-氧代-1,4-二氢喹啉-3-羧酸乙酯": [
    "products.262.json",
    "products.263.json",
    "products.264.json"
   ],
-  "胺取代5-甲基吖啶二酮": [
+  "N-芳基-3,6-二甲基八氢吖啶-1,8-二酮": [
    "products.265.json",
    "products.266.json",
    "products.267.json"
   ],
-  "胺取代二甲基二酮酯二氢喹啉": [
+  "N-芳基-7,7-二甲基-5-氧代-1,4-二氢喹啉-3-羧酸乙酯": [
    "products.268.json",
    "products.269.json",
    "products.270.json",
    "products.271.json"
   ],
-  "胺取代二甲基吖啶二酮": [
+  "N-芳基-3,3,6,6-四甲基八氢吖啶-1,8-二酮": [
    "products.272.json",
    "products.273.json",
    "products.274.json",
    "products.275.json"
   ],
-  "胺取代二酮酯二氢喹啉": [
+  "N-芳基-5-氧代-1,4-二氢喹啉-3-羧酸乙酯": [
    "products.276.json",
    "products.277.json",
    "products.278.json",
    "products.279.json"
   ],
-  "胺取代吖啶二酮": [
+  "N-芳基-八氢吖啶-1,8-二酮": [
    "products.280.json",
    "products.281.json",
    "products.282.json",
    "products.283.json"
   ],
-  "胺取代环戊二酮并吡啶二酮": [
+  "N-芳基-9-芳基-二环戊并[b,e]吡啶二酮": [
    "products.284.json",
    "products.285.json",
    "products.286.json"
   ],
-  "胺取代茚二酮并吡啶二酮": [
+  "N-芳基-9-芳基-二茚并[1,2-b:1',2'-e]吡啶二酮": [
    "products.287.json",
    "products.288.json",
    "products.289.json"
@@ -1703,7 +1703,7 @@
    "products.319.json",
    "products.320.json"
   ],
-  "DPPH醛肟酯": [
+  "二苯基膦酰基醛肟酯": [
    "products.321.json"
   ],
   "氨基脲席夫碱": [
@@ -1712,13 +1712,13 @@
   "磷酰胺酯及次膦酰胺": [
    "products.323.json"
   ],
-  "MLD": [
+  "6-甲基-2-氧代-4-芳基-3,4-二氢吡啶-5-甲酸乙酯": [
    "products.324.json"
   ],
-  "特种芳胺席夫碱及膦酸酯化": [
+  "芳胺席夫碱-膦酸酯化": [
    "products.325.json"
   ],
-  "通用席夫碱-α-氨基膦酸酯": [
+  "席夫碱-α-氨基膦酸酯": [
    "products.326.json",
    "products.327.json",
    "products.328.json"
@@ -1726,17 +1726,17 @@
   "氨基脲腙": [
    "products.329.json"
   ],
-  "通用席夫碱-亚磷酸二苄酯加成": [
+  "席夫碱-亚磷酸二苄酯加成": [
    "products.330.json",
    "products.331.json",
    "products.332.json"
   ],
-  "通用席夫碱-苯基次膦酸乙酯加成": [
+  "席夫碱-苯基次膦酸乙酯加成": [
    "products.333.json",
    "products.334.json",
    "products.335.json"
   ],
-  "通用席夫碱-亚磷酸二苯酯加成": [
+  "席夫碱-亚磷酸二苯酯加成": [
    "products.336.json",
    "products.337.json",
    "products.338.json"
@@ -1778,7 +1778,7 @@
    "products.364.json",
    "products.365.json"
   ],
-  "氨基唑并嘧啶类": [
+  "2-氨基噻唑并嘧啶类": [
    "products.366.json",
    "products.367.json",
    "products.368.json",
@@ -1789,7 +1789,7 @@
    "products.371.json",
    "products.372.json"
   ],
-  "DHP水解-其它": [
+  "二氢吡啶水解产物-其它": [
    "products.373.json",
    "products.374.json",
    "products.375.json",
@@ -1797,7 +1797,7 @@
    "products.377.json",
    "products.378.json"
   ],
-  "地平水解": [
+  "6-甲基-2-氧代-4-杂环基-3,4-二氢吡啶-5-甲酸": [
    "products.379.json"
   ],
   "哒嗪及稠合哒嗪": [
@@ -1807,59 +1807,59 @@
    "products.381.json",
    "products.382.json"
   ],
-  "N-氨基六氢吖啶二酮": [
+  "N-(芳氨基)-3,3,6,6-四甲基八氢吖啶-1,8-二酮": [
    "products.383.json",
    "products.384.json",
    "products.385.json"
   ],
-  "N-酰氨基六氢吖啶二酮": [
+  "N-(酰氨基)-3,3,6,6-四甲基八氢吖啶-1,8-二酮": [
    "products.386.json",
    "products.387.json"
   ],
-  "药物单胺取代DHP类": [
+  "5-氟胞嘧啶基取代-八氢吖啶-1,8-二酮": [
    "products.388.json"
   ],
-  "N-氨基环己二酮吖啶二酮": [
+  "N-(芳氨基)-八氢吖啶-1,8-二酮": [
    "products.389.json",
    "products.390.json",
    "products.391.json"
   ],
-  "N-氨基二甲基二酮酯二氢喹啉": [
+  "N-(芳氨基)-7,7-二甲基-5-氧代-1,4-二氢喹啉-3-羧酸乙酯": [
    "products.392.json",
    "products.393.json",
    "products.394.json"
   ],
-  "N-氨基二酮酯二氢喹啉": [
+  "N-(芳氨基)-5-氧代-1,4-二氢喹啉-3-羧酸乙酯": [
    "products.395.json",
    "products.396.json",
    "products.397.json"
   ],
-  "N-氨基新型地平（乙酰乙酸乙酯）": [
+  "N-(芳氨基)-2,6-二甲基-1,4-二氢吡啶-3,5-二甲酸二乙酯": [
    "products.398.json",
    "products.399.json",
    "products.400.json"
   ],
-  "N-酰氨基环己二酮吖啶二酮": [
+  "N-(酰氨基)-八氢吖啶-1,8-二酮": [
    "products.401.json",
    "products.402.json"
   ],
-  "N-酰氨基二甲基二酮酯二氢喹啉": [
+  "N-(酰氨基)-7,7-二甲基-5-氧代-1,4-二氢喹啉-3-羧酸乙酯": [
    "products.403.json",
    "products.404.json"
   ],
-  "N-酰氨基二酮酯二氢喹啉": [
+  "N-(酰氨基)-5-氧代-1,4-二氢喹啉-3-羧酸乙酯": [
    "products.405.json",
    "products.406.json"
   ],
-  "N-酰氨基新型地平（乙酰乙酸乙酯）": [
+  "N-(酰氨基)-2,6-二甲基-1,4-二氢吡啶-3,5-二甲酸二乙酯": [
    "products.407.json",
    "products.408.json"
   ],
-  "核酸碱基取代杂环": [
+  "核酸碱基取代-八氢吖啶-1,8-二酮": [
    "products.409.json",
    "products.410.json"
   ],
-  "喹唑啉-4-酮-邻氨基苯甲酰肼": [
+  "2-杂环基-3-氨基喹唑啉-4(3H)-酮": [
    "products.411.json"
   ]
  }
