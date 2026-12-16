@@ -141,18 +141,36 @@ def _merge_map():
 # ★ 2026-12-13 第五类: 大类拆分（三唑/三氮唑衍生物 → 5 个真母核细类）。
 #   这是合并的逆操作: 一条旧 g 按 code 确定性地映射到多个新 g 之一, 不能用
 #   _merge_map（它是 old→单 new）。唯一放行依据是仓库版本化的
-#   category_split_map.json: code → 新 g, 逐条列出 414,569 条（365,289 三唑 +
-#   49,280 核酸碱基）。审计要求基线 g 必须在 _SPLIT_BIGS 中且 vb 恰等于表中该
-#   code 的新 g; 其余字段仍逐字节相等。
+#   category_split_map.json: code → 新 g, 逐条列出 2,616,301 条（365,289 三唑 +
+#   49,280 核酸碱基 + 2,201,732 大库）。审计要求基线 g 必须在 _SPLIT_BIGS 中
+#   且 vb 恰等于表中该 code 的新 g; 其余字段仍逐字节相等。
 _SPLIT_MAP = None
-# 2026-12-15: 第二个大类按骨架拆分（核酸碱基 49,280 → 5 类），同样只认版本化拆分表。
-_SPLIT_BIGS = ('三唑/三氮唑衍生物', '核酸碱基取代-八氢吖啶-1,8-二酮')
+# 2026-12-16: 9 个大类按骨架拆分，全部只认版本化拆分表，不另开豁免口径。
+_SPLIT_BIGS = (
+    '三唑/三氮唑衍生物',
+    '核酸碱基取代-八氢吖啶-1,8-二酮',
+    '香豆素并[3,2-b]吡唑并[3,4-b]吡啶-2-酮',
+    '二氢吡啶水解产物-其它',
+    '2-氨基噻唑并嘧啶类',
+    'DOPO/DPPO席夫碱腙类',
+    '三嗪及三聚氯氰取代',
+    '游离α-氨基膦(次膦)酸',
+    '喹啉基吡唑啉（缩合产物）',
+)
 _SPLIT_BIG = _SPLIT_BIGS[0]  # 兼容旧引用
 def _split_map():
     global _SPLIT_MAP
     if _SPLIT_MAP is None:
-        p = os.path.join(REPO, 'category_split_map.json')
-        _SPLIT_MAP = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
+        # 2026-12-16: 2,616,301 条明文 136 MB 超 GitHub 100 MB 单文件上限，改存 gzip(22 MB)。
+        # 解压后与旧明文逐字节一致，审计口径不变；仍在则优先读旧明文以兼容历史检出。
+        import gzip
+        p = os.path.join(REPO, 'category_split_map.json.gz')
+        if os.path.exists(p):
+            with gzip.open(p, 'rt', encoding='utf-8') as f:
+                _SPLIT_MAP = json.load(f)
+        else:
+            p = os.path.join(REPO, 'category_split_map.json')
+            _SPLIT_MAP = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
     return _SPLIT_MAP
 
 

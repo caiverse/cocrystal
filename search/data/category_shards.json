@@ -1254,19 +1254,6 @@
    "products.2.json",
    "products.3.json"
   ],
-  "喹啉基吡唑啉（缩合产物）": [
-   "products.4.json",
-   "products.5.json",
-   "products.6.json",
-   "products.7.json",
-   "products.8.json",
-   "products.9.json",
-   "products.10.json",
-   "products.11.json",
-   "products.12.json",
-   "products.13.json",
-   "products.14.json"
-  ],
   "DHP-4-氧代己酸酯": [
    "products.15.json",
    "products.16.json",
@@ -1532,34 +1519,6 @@
   "2-芳基喹唑啉-4(3H)-酮": [
    "products.205.json"
   ],
-  "香豆素并[3,2-b]吡唑并[3,4-b]吡啶-2-酮": [
-   "products.206.json",
-   "products.207.json",
-   "products.208.json",
-   "products.209.json",
-   "products.210.json",
-   "products.211.json",
-   "products.212.json",
-   "products.213.json",
-   "products.214.json",
-   "products.215.json",
-   "products.216.json",
-   "products.217.json",
-   "products.218.json",
-   "products.219.json",
-   "products.220.json",
-   "products.221.json",
-   "products.222.json",
-   "products.223.json",
-   "products.224.json",
-   "products.225.json",
-   "products.226.json",
-   "products.227.json",
-   "products.228.json",
-   "products.229.json",
-   "products.230.json",
-   "products.231.json"
-  ],
   "药物胺亚芳基席夫碱": [
    "products.232.json"
   ],
@@ -1660,39 +1619,11 @@
    "products.288.json",
    "products.289.json"
   ],
-  "DOPO/DPPO席夫碱腙类": [
-   "products.290.json",
-   "products.291.json",
-   "products.292.json",
-   "products.293.json",
-   "products.294.json"
-  ],
   "咪唑及稠合咪唑": [
    "products.295.json"
   ],
   "磺胺/胂胺席夫碱": [
    "products.296.json"
-  ],
-  "三嗪及三聚氯氰取代": [
-   "products.297.json",
-   "products.298.json",
-   "products.299.json",
-   "products.300.json",
-   "products.301.json",
-   "products.302.json",
-   "products.303.json",
-   "products.304.json",
-   "products.305.json",
-   "products.306.json",
-   "products.307.json",
-   "products.308.json",
-   "products.309.json",
-   "products.310.json",
-   "products.311.json",
-   "products.312.json",
-   "products.313.json",
-   "products.314.json",
-   "products.315.json"
   ],
   "酰腙": [
    "products.316.json",
@@ -1741,14 +1672,6 @@
    "products.337.json",
    "products.338.json"
   ],
-  "游离α-氨基膦(次膦)酸": [
-   "products.339.json",
-   "products.340.json",
-   "products.341.json",
-   "products.342.json",
-   "products.343.json",
-   "products.344.json"
-  ],
   "PYRA-吡唑并二氢吡啶": [
    "products.345.json",
    "products.346.json",
@@ -1778,24 +1701,9 @@
    "products.364.json",
    "products.365.json"
   ],
-  "2-氨基噻唑并嘧啶类": [
-   "products.366.json",
-   "products.367.json",
-   "products.368.json",
-   "products.369.json",
-   "products.370.json"
-  ],
   "三联吡啶及多吡啶": [
    "products.371.json",
    "products.372.json"
-  ],
-  "二氢吡啶水解产物-其它": [
-   "products.373.json",
-   "products.374.json",
-   "products.375.json",
-   "products.376.json",
-   "products.377.json",
-   "products.378.json"
   ],
   "6-甲基-2-氧代-4-杂环基-3,4-二氢吡啶-5-甲酸": [
    "products.379.json"
@@ -1873,6 +1781,327 @@
   ],
   "2-杂环基-3-氨基喹唑啉-4(3H)-酮": [
    "products.411.json"
+  ],
+  "香豆素并[3,2-b]吡唑并[3,4-b]吡啶-2-酮": [
+   "products.206.json",
+   "products.231.json"
+  ],
+  "香豆素并[3,2-b]咪唑并[4,5-b]吡啶-2-酮": [
+   "products.206.json"
+  ],
+  "香豆素并[3,2-b][1,2,3]三氮唑并[4,5-b]吡啶-2-酮": [
+   "products.206.json"
+  ],
+  "色烯并[4,3-b]吡啶-2,5-二酮": [
+   "products.206.json",
+   "products.207.json",
+   "products.208.json",
+   "products.209.json",
+   "products.210.json",
+   "products.211.json",
+   "products.212.json",
+   "products.213.json",
+   "products.214.json",
+   "products.215.json",
+   "products.216.json",
+   "products.217.json",
+   "products.218.json",
+   "products.219.json",
+   "products.220.json",
+   "products.221.json",
+   "products.222.json",
+   "products.223.json",
+   "products.224.json",
+   "products.225.json",
+   "products.226.json",
+   "products.227.json",
+   "products.228.json",
+   "products.229.json",
+   "products.230.json",
+   "products.231.json"
+  ],
+  "双色烯酮-三嗪亚甲基桥连": [
+   "products.208.json"
+  ],
+  "吡喃并[3,2-c]香豆素-8-取代类": [
+   "products.208.json"
+  ],
+  "香豆素-3-甲酰缩合物类": [
+   "products.231.json"
+  ],
+  "水解产物-咪唑并[4,5-b]吡啶类": [
+   "products.373.json",
+   "products.374.json"
+  ],
+  "水解产物-吡唑并[3,4-b]吡啶类": [
+   "products.374.json",
+   "products.375.json"
+  ],
+  "水解产物-噻吩并[3,2-b]吡啶类": [
+   "products.375.json"
+  ],
+  "水解产物-[1,2,3]三氮唑并[4,5-b]吡啶类": [
+   "products.375.json",
+   "products.376.json"
+  ],
+  "水解产物-二氢吡啶-3,5-二甲酸类": [
+   "products.376.json",
+   "products.377.json",
+   "products.378.json"
+  ],
+  "噻唑并[3,2-a]嘧啶类": [
+   "products.366.json",
+   "products.367.json"
+  ],
+  "[1,3,4]噻二唑并[3,2-a]嘧啶类": [
+   "products.367.json",
+   "products.368.json"
+  ],
+  "[1,2,4]三氮唑并[1,5-a]嘧啶类": [
+   "products.368.json",
+   "products.369.json"
+  ],
+  "嘧啶并[2,1-b][1,3]苯并噻唑类": [
+   "products.369.json",
+   "products.370.json"
+  ],
+  "DOPO（二苯并氧杂膦杂己环氧化物）类": [
+   "products.290.json",
+   "products.291.json",
+   "products.292.json"
+  ],
+  "DPPO（二苯基氧化膦）类": [
+   "products.291.json",
+   "products.292.json"
+  ],
+  "DOPO开环-羟基联苯次膦酸类": [
+   "products.292.json",
+   "products.293.json",
+   "products.294.json"
+  ],
+  "1,2,4-三嗪类": [
+   "products.297.json",
+   "products.303.json",
+   "products.309.json"
+  ],
+  "均三嗪-三亲核取代": [
+   "products.297.json"
+  ],
+  "均三嗪-一氯亲核取代": [
+   "products.297.json"
+  ],
+  "均三嗪-二氯取代": [
+   "products.297.json",
+   "products.298.json",
+   "products.299.json",
+   "products.300.json",
+   "products.301.json",
+   "products.302.json",
+   "products.303.json",
+   "products.304.json",
+   "products.305.json",
+   "products.306.json",
+   "products.307.json",
+   "products.308.json",
+   "products.309.json",
+   "products.310.json",
+   "products.311.json",
+   "products.312.json",
+   "products.313.json",
+   "products.314.json"
+  ],
+  "均三嗪-亚氨基缩合": [
+   "products.297.json"
+  ],
+  "均三嗪-双芳基亚苄基缩合": [
+   "products.297.json",
+   "products.298.json",
+   "products.299.json",
+   "products.300.json",
+   "products.301.json",
+   "products.302.json",
+   "products.303.json",
+   "products.304.json",
+   "products.305.json",
+   "products.306.json",
+   "products.307.json",
+   "products.308.json",
+   "products.309.json"
+  ],
+  "均三嗪-芳基/杂环亚甲基-4位杂环": [
+   "products.297.json",
+   "products.298.json",
+   "products.299.json",
+   "products.300.json",
+   "products.301.json",
+   "products.302.json",
+   "products.303.json",
+   "products.304.json",
+   "products.305.json",
+   "products.306.json",
+   "products.307.json",
+   "products.308.json",
+   "products.309.json"
+  ],
+  "均三嗪-双芳基亚苄基缩合-一氯": [
+   "products.297.json",
+   "products.298.json",
+   "products.299.json",
+   "products.300.json",
+   "products.301.json",
+   "products.302.json",
+   "products.303.json",
+   "products.304.json",
+   "products.305.json",
+   "products.306.json",
+   "products.307.json",
+   "products.308.json",
+   "products.309.json",
+   "products.310.json",
+   "products.311.json",
+   "products.312.json",
+   "products.313.json",
+   "products.314.json",
+   "products.315.json"
+  ],
+  "均三嗪-芳基/杂环亚甲基-一氯": [
+   "products.297.json",
+   "products.298.json",
+   "products.299.json",
+   "products.300.json",
+   "products.301.json",
+   "products.302.json",
+   "products.303.json",
+   "products.304.json",
+   "products.305.json",
+   "products.306.json",
+   "products.307.json",
+   "products.308.json",
+   "products.309.json",
+   "products.310.json",
+   "products.311.json",
+   "products.312.json",
+   "products.313.json",
+   "products.314.json",
+   "products.315.json"
+  ],
+  "均三嗪-双杂环亚甲基缩合": [
+   "products.297.json",
+   "products.298.json",
+   "products.299.json",
+   "products.300.json",
+   "products.301.json",
+   "products.302.json",
+   "products.303.json",
+   "products.304.json",
+   "products.305.json",
+   "products.306.json",
+   "products.307.json",
+   "products.308.json",
+   "products.309.json"
+  ],
+  "均三嗪-芳基/杂环亚甲基-2位杂环": [
+   "products.297.json",
+   "products.298.json",
+   "products.299.json",
+   "products.300.json",
+   "products.301.json",
+   "products.302.json",
+   "products.303.json",
+   "products.304.json",
+   "products.305.json",
+   "products.306.json",
+   "products.307.json",
+   "products.308.json",
+   "products.309.json"
+  ],
+  "均三嗪-双杂环亚甲基缩合-一氯": [
+   "products.297.json",
+   "products.298.json",
+   "products.299.json",
+   "products.300.json",
+   "products.301.json",
+   "products.302.json",
+   "products.303.json",
+   "products.304.json",
+   "products.305.json",
+   "products.306.json",
+   "products.307.json",
+   "products.308.json",
+   "products.309.json",
+   "products.310.json",
+   "products.311.json",
+   "products.312.json",
+   "products.313.json",
+   "products.314.json",
+   "products.315.json"
+  ],
+  "α-氨基膦酸": [
+   "products.339.json",
+   "products.340.json",
+   "products.341.json"
+  ],
+  "α-氨基次膦酸": [
+   "products.341.json",
+   "products.342.json",
+   "products.343.json",
+   "products.344.json"
+  ],
+  "腙及其它缩合产物": [
+   "products.4.json",
+   "products.10.json",
+   "products.14.json"
+  ],
+  "二氢吡啶/吡啶并二酮类": [
+   "products.4.json"
+  ],
+  "吡唑啉（芳肼-查尔酮缩合）": [
+   "products.4.json",
+   "products.8.json",
+   "products.9.json",
+   "products.10.json",
+   "products.11.json",
+   "products.14.json"
+  ],
+  "二氢嘧啶-2-酮": [
+   "products.4.json",
+   "products.5.json",
+   "products.6.json"
+  ],
+  "二氢嘧啶-2-硫酮": [
+   "products.4.json",
+   "products.5.json",
+   "products.6.json"
+  ],
+  "喹喔啉类": [
+   "products.4.json",
+   "products.6.json"
+  ],
+  "N-乙烯基吡咯烷酮加成产物": [
+   "products.4.json",
+   "products.11.json",
+   "products.12.json",
+   "products.13.json",
+   "products.14.json"
+  ],
+  "乙烯基乙醚加成产物": [
+   "products.4.json",
+   "products.6.json",
+   "products.7.json",
+   "products.8.json"
+  ],
+  "四氢喹啉（苯胺-苯乙烯加成）": [
+   "products.4.json",
+   "products.6.json",
+   "products.7.json",
+   "products.8.json",
+   "products.11.json",
+   "products.12.json",
+   "products.13.json",
+   "products.14.json"
+  ],
+  "喹唑啉酮类": [
+   "products.14.json"
   ]
  }
 }
