@@ -141,10 +141,13 @@ def _merge_map():
 # ★ 2026-12-13 第五类: 大类拆分（三唑/三氮唑衍生物 → 5 个真母核细类）。
 #   这是合并的逆操作: 一条旧 g 按 code 确定性地映射到多个新 g 之一, 不能用
 #   _merge_map（它是 old→单 new）。唯一放行依据是仓库版本化的
-#   category_split_map.json: code → 新 g, 逐条列出 365,289 条。审计要求
-#   基线 g 必须是 BIG 且 vb 恰等于表中该 code 的新 g; 其余字段仍逐字节相等。
+#   category_split_map.json: code → 新 g, 逐条列出 414,569 条（365,289 三唑 +
+#   49,280 核酸碱基）。审计要求基线 g 必须在 _SPLIT_BIGS 中且 vb 恰等于表中该
+#   code 的新 g; 其余字段仍逐字节相等。
 _SPLIT_MAP = None
-_SPLIT_BIG = '三唑/三氮唑衍生物'
+# 2026-12-15: 第二个大类按骨架拆分（核酸碱基 49,280 → 5 类），同样只认版本化拆分表。
+_SPLIT_BIGS = ('三唑/三氮唑衍生物', '核酸碱基取代-八氢吖啶-1,8-二酮')
+_SPLIT_BIG = _SPLIT_BIGS[0]  # 兼容旧引用
 def _split_map():
     global _SPLIT_MAP
     if _SPLIT_MAP is None:
@@ -188,7 +191,7 @@ def display_only_shard(i, rs):
             return False, '字段集合变化'
         # 拆分白名单: code 必须命中拆分表, 且基线 g 恰为 _SPLIT_BIG、新 g 恰为表中目标。
         sp = _split_map().get(ra.get('code'))
-        split_ok = bool(sp) and ra.get('g') == _SPLIT_BIG and rb.get('g') == sp
+        split_ok = bool(sp) and ra.get('g') in _SPLIT_BIGS and rb.get('g') == sp
         for k in ra:
             va, vb = ra[k], rb[k]
             if k == 'g':
