@@ -52,11 +52,14 @@
   .hero h1{font-size:2.6rem;font-weight:700;letter-spacing:2px;margin-bottom:12px;text-shadow:0 1px 8px rgba(0,0,0,.20)}
   .hero .sub{font-size:1.18rem;opacity:1;max-width:680px;margin:0 auto;font-weight:500;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.26)}
   .hero .tagline{font-size:.98rem;opacity:1;margin:12px auto 20px;max-width:680px;color:#fff;font-weight:500;text-shadow:0 1px 6px rgba(0,0,0,.26)}
-  .cta{display:inline-block;padding:12px 26px;background:#fff;color:var(--accent);border-radius:999px;
-    text-decoration:none;font-weight:600;transition:.2s}
-  .cta:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.15)}
+  /* 首屏动作区：二维码卡片是主角；产品展示降级为幽灵按钮，上下排，避免两个白块并排打架 */
+  .hero-actions{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:18px}
+  .cta{display:inline-block;padding:9px 26px;background:transparent;color:#fff;
+    border:1px solid rgba(255,255,255,.85);border-radius:999px;
+    text-decoration:none;font-weight:600;font-size:.92rem;transition:.2s}
+  .cta:hover{background:rgba(255,255,255,.15);transform:translateY(-2px)}
   /* 手机入口二维码：扫一下直达检索/询价/名片，不用记网址 */
-  .qrbox{display:inline-flex;align-items:center;gap:12px;margin-top:18px;padding:9px 18px 9px 9px;
+  .qrbox{display:inline-flex;align-items:center;gap:12px;padding:9px 18px 9px 9px;
     background:rgba(255,255,255,.97);border-radius:14px;text-decoration:none;text-align:left;
     box-shadow:0 5px 16px rgba(0,0,0,.14);transition:.2s}
   .qrbox:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(0,0,0,.20)}
@@ -208,11 +211,13 @@
   <h1>长沙共晶科技有限公司</h1>
   <p class="sub">致力于新型晶态功能材料、药物晶体/共晶、新型磷系阻燃剂、新能源金属与国家战略金属绿色萃取剂的设计与研发</p>
   <p class="tagline">分子设计 · 晶体工程 · 工艺放大 ｜ 一站式晶态功能材料、药物共晶、新型磷系阻燃剂、新能源金属与国家战略金属绿色萃取剂的研发定制解决方案</p>
-  <a class="cta" href="#products">浏览产品展示 ↓</a>
-  <a class="qrbox" href="mobile.html" title="扫码在手机上打开产物库检索、询价与名片">
-    <img src="qr-mobile.svg?v=1" alt="手机入口二维码" width="96" height="96">
-    <div><b>手机扫码 · 随身的产物库</b><span>查 1033 万+ 化合物 · 询价清单<br>联系方式一键拨号 · 存电子名片</span></div>
-  </a>
+  <div class="hero-actions">
+    <a class="qrbox" href="mobile.html" title="扫码在手机上打开产物库检索、询价与名片">
+      <img src="qr-mobile.svg?v=1" alt="手机入口二维码" width="96" height="96">
+      <div><b>手机扫码 · 随身的产物库</b><span>查 1033 万+ 化合物 · 询价清单<br>联系方式一键拨号 · 存电子名片</span></div>
+    </a>
+    <a class="cta" href="#products">浏览产品展示 ↓</a>
+  </div>
 </header>
 <main class="container">
   <section id="advantage">
